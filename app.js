@@ -4,7 +4,11 @@
   const $ = (s, r) => (r || document).querySelector(s), view = $('#view');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const today = () => ymd(new Date());
+  /* where he is, kept on this device only: { on, lat, lon, tz, dev }. The clock follows that place unless the device has changed zones since. */
+  let geo = {}; try { geo = JSON.parse(localStorage.getItem('asc.geo')) || {}; } catch (e) {}
+  const devZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone, keepGeo = (g) => { geo = g; try { localStorage.setItem('asc.geo', JSON.stringify(g)); } catch (e) {} };
+  const wall = () => { const n = new Date(); if (!geo.on || !geo.tz || geo.tz === geo.dev || geo.dev !== devZone()) return n; try { return new Date(n.toLocaleString('en-US', { timeZone: geo.tz })); } catch (e) { return n; } };
+  const today = () => ymd(wall());
   const at = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const diff = (s) => Math.round((Date.UTC(...s.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...today().split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
   const add = (s, n) => ymd(plus(at(s), n));
@@ -122,9 +126,9 @@
   const cash = (n) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
   /* ---------- screens ---------- */
-  function hello() { const h = new Date().getHours(); return h < 4 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
+  function hello() { const h = wall().getHours(); return h < 4 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
   function brief() {
-    if (new Date().getHours() < 17) return '';
+    if (wall().getHours() < 17) return '';
     const s = add(today(), 1), it = dayItems(s).filter(x => !x.done), c = classesOn(s), pack = [];
     if (it.some(x => /\b(run|practice|meet|race|track)\b/i.test(x.title))) pack.push('running shoes and kit'); else if (it.some(x => /\b(gym|lift)\b/i.test(x.title))) pack.push('gym clothes');
     it.forEach(x => { const m = x.title.match(/^bring (?:your |a |the )?(?:copy of )?(.+?)(?: to class)?!?$/i); if (m) pack.push(m[1]); });
@@ -138,7 +142,7 @@
     const c = ch(), g0 = goals().filter(g => !gdone(g)), cls = classesOn(s), mine = late.concat(it, some);
     let hab = '<p class="empty">No challenge set.</p>';
     if (c) { const n = hnow(), left = 1 - n; hab = n < 1 ? `<p class="big num">${left}</p><p class="dim">${left === 1 ? 'day' : 'days'} to go</p><p class="sm dim push">First check-in is ${fd(c.start, { weekday: 'long' })}.</p>` : n > c.days ? `<p class="big">Done</p><p class="dim">${c.days} days finished</p><div class="push"><button class="btn tiny" data-act="go" data-v="habits">See recap</button></div>` : `<p class="big num">Day ${n}</p><p class="dim">of ${c.days}</p><div class="pips" style="margin-top:14px">${hall().map(h => `<i class="${hres(s, h.id) || ''}"></i>`).join('')}</div><div class="push"><button class="btn tiny${hdone(s) ? '' : ' main'}" data-act="go" data-v="habits">${hdone(s) ? 'Answered' : 'Check in'}</button></div>`; }
-    return `<div class="today"><section class="hero"><div class="row" style="justify-content:space-between;align-items:flex-start"><p class="date">${fd(s, { weekday: 'long', month: 'long', day: 'numeric' })}${sky.temp != null ? ` · ${Math.round(sky.temp)}° in Indy` : ''}</p>${syncBtn()}</div><h1>${hello()}${cfg('name') ? ', ' + esc(cfg('name')) : ''}</h1>
+    return `<div class="today"><section class="hero"><div class="row" style="justify-content:space-between;align-items:flex-start"><p class="date">${fd(s, { weekday: 'long', month: 'long', day: 'numeric' })}${sky.temp != null ? ` · ${Math.round(sky.temp)}° ${sky.away ? 'outside' : 'in Indy'}` : ''}</p>${syncBtn()}</div><h1>${hello()}${cfg('name') ? ', ' + esc(cfg('name')) : ''}</h1>
       <div class="omni"><form data-form="omni"><input id="omni" autocomplete="off" enterkeyhint="done" aria-label="Add anything" placeholder="${DB.ai.key ? (innerWidth < 500 ? 'Add or change anything' : 'Add, change or ask anything') : innerWidth < 500 ? 'Type or say anything' : 'Type your day, a run, anything'}" value="${esc(draft)}">${(DB.ai.groq && Voice.can()) || window.webkitSpeechRecognition ? `<button type="button" class="mic" data-act="mic"></button>` : ''}<button class="btn main">${DB.ai.key ? 'Go' : 'Add'}</button></form><div class="guess" id="guess" aria-live="polite"></div></div></section>
       <div class="space"></div><div class="alerts">${warnings().map(w => `<div class="alert"><p>${esc(w.text)}</p>${w.study ? `<button class="btn tiny" data-act="study" data-t="${esc(w.study.title)}" data-c="${esc(w.study.cls || '')}" data-s="${w.s}">Study ${ago(studyDay(w.s)).toLowerCase().replace(/^(?!today|tom)./, x => x.toUpperCase())}?</button>` : ''}${w.fix ? `<button class="btn tiny" data-act="fix" data-k="${esc(w.fix)}" data-v="theirs">Use theirs</button><button class="btn tiny" data-act="fix" data-k="${esc(w.fix)}" data-v="mine">Keep mine</button>` : `<button class="btn tiny" data-act="hide" data-id="${esc(w.id)}">Dismiss</button>`}</div>`).join('')}</div>
       <div class="cards"><section class="panel"><h2>Today ${cls ? `<small class="dim">Day ${cls.n}${cls.sure ? '' : '?'}</small>` : ''}</h2>${cls ? `<p class="sm dim" style="margin-bottom:6px">${cls.list.map(x => esc(x.c ? x.c.name : 'Free')).join(' · ')}</p>` : ''}${list(mine, 'Nothing planned. Type something above.', { date: false })}${brief()}</section>
@@ -243,7 +247,7 @@
     if (r.type === 'reps') return ['Workout notes', r.note]; if (r.type === 'lift') return [r.name, `${r.sets} x ${r.reps}${r.wt ? ' at ' + r.wt + ' lb' : ''}`]; if (r.type === 'save') return ['Saved', cash(r.amt)];
     return [r.title, [r.cls, r.rep ? REP(r.rep) : r.date ? ago(r.date) : r.type === 'task' ? 'no day' : null, ft(r.time), r.dur ? r.dur + ' min' : null].filter(Boolean).join(' · ')];
   }
-  function guess() { const g = $('#guess'); if (!g) return; if (DB.ai.key) { g.innerHTML = card(); return; } g.innerHTML = draft.trim().length < 3 ? '' : Parse.all(draft, ctx()).map(r => { const [a, b] = describe(r); return `<div><b>${esc(a)}</b><span class="dim">${esc(b)}</span></div>`; }).join(''); }
+  function guess() { const g = $('#guess'); if (!g) return; if (DB.ai.key) { g.innerHTML = card(); return; } g.innerHTML = draft.trim().length < 3 ? '' : Parse.all(draft, ctx(), wall()).map(r => { const [a, b] = describe(r); return `<div><b>${esc(a)}</b><span class="dim">${esc(b)}</span></div>`; }).join(''); }
   const iso = (date, time) => date ? date + 'T' + (time || '23:59') : null;
   function commit(list) {
     const undoA = {}, undoH = [], put = {}, hops = []; let to = null;
@@ -285,7 +289,7 @@
 
   /* ---------- the text box with Claude ---------- */
   const when = (d, t) => (d ? ago(d) + (t ? ' ' + ft(t) : '') : '');
-  AI.init({ A, D, hub, ymd, uid, today, add, at, tasks, events, runs, lifts, goals, gdone, saved, cfg, ch, clock, paces, classesOn, cleared, due, iso, when, REP, ft, fd, onDay, cash, school: () => DB.school });
+  AI.init({ now: wall, A, D, hub, ymd, uid, today, add, at, tasks, events, runs, lifts, goals, gdone, saved, cfg, ch, clock, paces, classesOn, cleared, due, iso, when, REP, ft, fd, onDay, cash, school: () => DB.school });
   let talk = null; // what the box is showing: { busy } or { lines, said, undo } or { lines, said, ask }
   const DEV = (() => { let d = localStorage.getItem('asc.dev'); if (!d) { d = uid(); localStorage.setItem('asc.dev', d); } return d; })(), month = () => 'aiuse/' + today().slice(0, 7) + '/';
   const spent = () => A.list(month()).reduce((a, x) => a + (x.usd || 0), 0), asked = () => A.list(month()).reduce((a, x) => a + (x.n || 0), 0);
@@ -316,7 +320,7 @@
       const r = await AI.ask(text); r.text = text; A.put(spend(r.usd)); if (draft.trim() === text) { draft = ''; const o = $('#omni'); if (o) o.value = ''; }
       if (r.sure || !r.st.lines.length) apply(r, box); else { talk = { ask: true, lines: r.st.lines, said: r.said, school: r.st.school, r }; render(); }
     } catch (e) {
-      if (AI.spent) A.put(spend(AI.spent)); const l = !e.code || e.code === 'refused' || e.code === 'long' || !plain(text) ? [] : Parse.all(text, ctx()); talk = { said: AI.explain(e) + (l.length ? ' I added this the basic way, so check it.' : e.code === 'refused' ? '' : ' Your text is still in the box.') }; if (!e.code) console.error(e);
+      if (AI.spent) A.put(spend(AI.spent)); const l = !e.code || e.code === 'refused' || e.code === 'long' || !plain(text) ? [] : Parse.all(text, ctx(), wall()); talk = { said: AI.explain(e) + (l.length ? ' I added this the basic way, so check it.' : e.code === 'refused' ? '' : ' Your text is still in the box.') }; if (!e.code) console.error(e);
       if (l.length) { draft = ''; const o = $('#omni'); if (o) o.value = ''; commit(l); } render();
     }
   }
@@ -339,7 +343,7 @@
     onDel = () => { A.put({ [k]: null }); toast('Deleted', () => A.put({ [k]: e })); };
     openSheet(`<form data-form="sheet"><h2>${id ? 'Edit' : 'Add to ' + ago(date)}</h2>${id ? '' : `<label>What<input name="title" required autocomplete="off" placeholder="chem test at 9am, practice at 3:30"></label><p class="dim sm">Type it like you would on Today.</p>`}${id ? F('Name', 'title', e.title, 'required') + `<div class="two">${F(e.rep ? 'Starts' : 'Day', 'date', e.date, 'type="date" required')}${F('Time', 'time', e.time, 'type="time"')}</div>${F('Minutes', 'dur', e.dur, 'inputmode="numeric"')}<label>Notes<textarea name="note" rows="2">${esc(e.note)}</textarea></label>` : ''}${e.rep ? `<p class="dim sm">Repeats ${REP(e.rep)}. <button type="button" class="btn tiny" data-act="skip" data-id="${id}" data-date="${date}">Skip just ${fd(date, { month: 'short', day: 'numeric' })}</button></p>` : ''}${foot(id)}</form>`, (f) => {
       if (id) A.put({ [k]: Object.assign({}, e, { title: f.title, date: f.date, time: f.time || null, dur: +f.dur || null, note: f.note.trim() }) });
-      else commit(Parse.all(f.title, ctx()).map(r => ('title' in r && !r.rep ? Object.assign(r, { date }) : r)));
+      else commit(Parse.all(f.title, ctx(), wall()).map(r => ('title' in r && !r.rep ? Object.assign(r, { date }) : r)));
     });
   }
   function runSheet(id) {
@@ -351,6 +355,7 @@
     openSheet(`<div class="stack"><h2>Settings</h2>${on ? `<p>${DB.state === 'err' ? esc(PrivateData.explain(DB.error)) : 'Connected. Everything personal stays in your private repo.'}</p><p class="dim sm">School data last refreshed ${S.generated ? new Date(S.generated).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p><div class="row"><button class="btn" data-act="pull">Sync now</button><button class="btn" data-act="link">Copy setup link</button><button class="btn danger" data-act="off">Disconnect</button></div><p class="dim sm">The setup link connects your other devices. It contains your key, so only send it to yourself.</p>` : keyForm()}
       ${on ? `<div class="stack"><h3>Claude in the text box</h3>${DB.ai.key ? `<p class="dim sm">On. This month: ${plural(asked(), 'request')}, about ${spent() < .01 && spent() > 0 ? 'under $0.01' : '$' + spent().toFixed(2)} of $${DB.ai.cap}. What you type and the matching items go to Anthropic. Grades only go when you ask about them.</p>` : '<p class="dim sm">Off. The box still handles basic adds.</p>'}<form data-form="aikey"><label>${DB.ai.key ? 'Replace the key' : 'Claude API key'}<input name="aikey" id="aikey" type="password" autocomplete="off" placeholder="sk-ant-"></label><div class="two">${F('Monthly limit in dollars', 'cap', DB.ai.cap, 'inputmode="decimal"')}</div><div class="row"><button class="btn">Save</button>${DB.ai.key ? '<button type="button" class="btn danger" data-act="ai-off">Turn off</button>' : ''}</div><p class="sm" id="aimsg" role="status"></p></form></div>` : ''}
       ${on ? `<form data-form="groq" class="stack"><h3>Microphone</h3><p class="dim sm">${DB.ai.groq ? 'On, using Groq like your Dictate app. Your recording, class names and custom words go to Groq.' : 'Using your browser\'s basic dictation. Add your Groq key to use the same speech engine as Dictate.'}</p><label>${DB.ai.groq ? 'Replace the Groq key' : 'Groq API key'}<input name="groq" id="groqkey" type="password" autocomplete="off" placeholder="gsk_"></label><label>Custom words, one per line<textarea name="words" rows="3" autocapitalize="off" spellcheck="false">${esc(DB.ai.words)}</textarea></label><div class="row"><button class="btn">Save</button>${DB.ai.groq ? '<button type="button" class="btn danger" data-act="groq-off">Turn off</button>' : ''}</div><p class="sm" id="groqmsg" role="status"></p></form>` : ''}
+      <div class="stack"><h3>Weather and time</h3><p class="dim sm">${geo.on ? `Following your location${geo.tz ? ', ' + esc(geo.tz.split('/').pop().replace(/_/g, ' ')) + ' time' : ''}.` : 'Showing Indianapolis weather and this device\'s clock.'} Your rough location goes to Open-Meteo for the forecast and stays on this device otherwise.</p><div class="row">${geo.on ? '<button type="button" class="btn" data-act="geo-on">Update now</button><button type="button" class="btn" data-act="geo-off">Use Indianapolis</button>' : '<button type="button" class="btn" data-act="geo-on">Use my location</button>'}</div><p class="sm" id="geomsg" role="status"></p></div>
       <form data-form="prefs" class="stack">${F('Your name', 'name', cfg('name'))}<label>What school day is today?<select name="day"><option value="">Not set</option>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${d && d.date === today() && d.n === n ? ' selected' : ''}>Day ${n}</option>`).join('')}</select></label><p class="dim sm">${d ? `Last set: Day ${d.n} on ${fd(d.date)}. ` : ''}Set it once and the next few school days are worked out. Reset it after a snow day or break.</p><label>Sky<select name="sky">${[['', 'Real time and weather'], ['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night'], ['storm', 'Rain'], ['snow', 'Snow']].map(x => `<option value="${x[0]}"${(localStorage.getItem('asc.sky') || '') === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></label><div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="close">Close</button></div></form></div>`);
   }
 
@@ -377,6 +382,8 @@
     'edit-task': (b) => taskSheet(b.id), 'edit-event': (b) => eventSheet(b.id, b.date), new: (b) => eventSheet(null, b.day), 'edit-run': (b) => runSheet(b.id), 'new-run': () => runSheet(null),
     'sheet-del': () => { sheet.close(); onDel && onDel(); }, skip: (b) => { const k = 'event/' + b.id, e = A.get(k); A.put({ [k]: Object.assign({}, e, { skip: (e.skip || []).concat(b.date) }) }); sheet.close(); toast('Skipped', () => A.put({ [k]: e })); },
     'ai-yes': () => { const r = talk && talk.r; if (r) apply(r); }, 'ai-x': () => { if (talk && talk.ask) AI.remember(talk.r.text, 'He cancelled it. Nothing changed.'); talk = null; guess(); }, 'ai-undo': () => { const u = talk && talk.undo; talk = { said: 'Undone.' }; if (u) u(); render(); },
+    'geo-on': async () => { const m = $('#geomsg'); m.textContent = 'Finding you'; try { const p = await locate(0); keepGeo(Object.assign({}, geo, p, { on: true })); const ok = await weather(true); settings(); render(true); $('#geomsg').textContent = ok ? 'Updated.' : 'Found you, but the weather didn\'t load. It will try again.'; } catch (e) { m.textContent = e.code === 1 ? 'Location is blocked. Allow it for this site in your browser settings, then try again.' : 'I couldn\'t find you. Check that location is on for your browser and try again.'; } },
+    'geo-off': async () => { keepGeo({}); sky.away = false; sky.temp = sky.code = null; await weather(true); settings(); render(true); },
     'groq-off': async () => { try { await DB.saveAi({ groq: null }); settings(); render(); } catch (e) { $('#groqmsg').textContent = PrivateData.explain(e); } },
     'ai-off': async () => { try { await DB.saveAi({ key: null }); settings(); render(); } catch (e) { $('#aimsg').textContent = PrivateData.explain(e); } },
     fix: (b) => { const k = 'fix/' + b.k, f = A.get(k), t = DB.school.assignments.find(x => K(x) === b.k); if (!f || !t) return; const n = Object.assign({}, f, { base: t.due || null }); if (b.v === 'theirs') { delete n.date; delete n.time; } A.put({ [k]: n }); toast(b.v === 'theirs' ? 'Using your teacher\'s date' : 'Keeping yours', () => A.put({ [k]: f })); },
@@ -404,7 +411,7 @@
     if (kind === 'omni' && DB.ai.key) { send(f.getBoundingClientRect()); return; }
     if (kind === 'groq') { const m = $('#groqmsg'), k = v.groq.trim(), o = { words: v.words.trim().slice(0, 2000) }; if (k && !/^gsk_\w{20,}$/.test(k)) { m.textContent = 'That does not look like a Groq key. It starts with gsk_.'; return; } if (k) o.groq = k; m.textContent = 'Saving'; try { await DB.saveAi(o); settings(); render(); toast('Saved'); } catch (x) { m.textContent = PrivateData.explain(x); } return; }
     if (kind === 'aikey') { const m = $('#aimsg'), k = v.aikey.trim(), cap = parseFloat(v.cap), o = {}; if (k && !/^sk-ant-[\w-]{20,}$/.test(k)) { m.textContent = 'That does not look like a Claude key.'; return; } if (!(cap > 0)) { m.textContent = 'The limit needs to be a number above 0.'; return; } if (k) o.key = k; o.cap = cap; m.textContent = 'Saving'; try { await DB.saveAi(o); settings(); render(); toast('Saved'); } catch (x) { m.textContent = PrivateData.explain(x); } return; }
-    if (kind === 'omni') { const l = Parse.all(draft, ctx()); if (!l.length) return; const box = f.getBoundingClientRect(); draft = ''; $('#omni').value = ''; const to = commit(l); fly(describe(l[0])[0], to, box); }
+    if (kind === 'omni') { const l = Parse.all(draft, ctx(), wall()); if (!l.length) return; const box = f.getBoundingClientRect(); draft = ''; $('#omni').value = ''; const to = commit(l); fly(describe(l[0])[0], to, box); }
     if (kind === 'sheet') { sheet.close(); onSave && onSave(v); }
     if (kind === 'save') { const n = parseFloat(v.amt.replace(/[$,\s]/g, '')); if (!n) return; const k = 'save/' + f.dataset.id + '/' + uid(), g = goals().find(x => x.id === f.dataset.id); document.activeElement.blur(); A.put({ [k]: { amt: n, date: today() } }); toast((n > 0 ? 'Added ' : 'Took out ') + cash(Math.abs(n)), () => A.put({ [k]: null })); if (!gdone(g) && saved(g) >= g.target) ACT.goal({ id: g.id }); }
     if (kind === 'prefs') { const o = {}; if ((v.name || '').trim() !== (cfg('name') || '')) o['cfg/name'] = v.name.trim(); if (v.day) o['cfg/day'] = { date: today(), n: +v.day }; if (Object.keys(o).length) A.put(o); localStorage.setItem('asc.sky', v.sky); paint(); sheet.close(); toast('Saved'); }
@@ -420,17 +427,26 @@
   }
   const endParty = () => { $('#party').hidden = true; }; $('#party').addEventListener('click', (e) => { if (e.target.id === 'party' || e.target.id === 'party-x') endParty(); }); document.addEventListener('keydown', (e) => { if (e.key === 'Escape') endParty(); });
 
-  /* ---------- the sky: your clock, Indianapolis weather ---------- */
+  /* ---------- the sky: weather and clock for where he is, or Indianapolis ---------- */
   const sky = { temp: null, code: null, up: 7.6, down: 17.5, at: 0 };
   try { Object.assign(sky, JSON.parse(localStorage.getItem('asc.wx')) || {}); } catch (e) {}
   if (Date.now() - sky.at > 6 * 36e5) { sky.temp = sky.code = null; }
-  async function weather() {
-    if (Date.now() - sky.at < 15 * 6e4) return;
-    try { const j = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=39.77&longitude=-86.16&current=temperature_2m,weather_code&daily=sunrise,sunset&temperature_unit=fahrenheit&timezone=America%2FIndiana%2FIndianapolis&forecast_days=1')).json(), h = (s) => +s.slice(11, 13) + s.slice(14, 16) / 60; Object.assign(sky, { temp: j.current.temperature_2m, code: j.current.weather_code, up: h(j.daily.sunrise[0]), down: h(j.daily.sunset[0]), at: Date.now() }); localStorage.setItem('asc.wx', JSON.stringify(sky)); paint(); if (tab === 'today') render(); } catch (e) {}
+  const INDY = { lat: 39.77, lon: -86.16 }, km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180));
+  /* rounded to about a kilometer before it is kept or sent */
+  const locate = (age) => new Promise((ok, no) => { if (!navigator.geolocation) { no({ code: 2 }); return; } navigator.geolocation.getCurrentPosition(p => ok({ lat: Math.round(p.coords.latitude * 100) / 100, lon: Math.round(p.coords.longitude * 100) / 100 }), no, { timeout: 15000, maximumAge: age }); });
+  let asking = 0;
+  async function weather(now) {
+    if (!now && (asking || Date.now() - sky.at < 15 * 6e4)) return false; const me = asking = Date.now() + Math.random();
+    try {
+      if (geo.on && !now) { try { const p = await Promise.race([locate(6e5), new Promise((_, no) => setTimeout(no, 8000))]); if (geo.on && asking === me) keepGeo(Object.assign({}, geo, p)); } catch (e) {} } if (asking !== me) return false; // no fix: the last known place still works
+      const g = geo.on ? geo : INDY, j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,weather_code&daily=sunrise,sunset&temperature_unit=fahrenheit&timezone=${geo.on ? 'auto' : 'America%2FIndiana%2FIndianapolis'}&forecast_days=1`)).json(), h = (s) => +s.slice(11, 13) + s.slice(14, 16) / 60;
+      if (asking !== me) return false; Object.assign(sky, { temp: j.current.temperature_2m, code: j.current.weather_code, up: h(j.daily.sunrise[0]), down: h(j.daily.sunset[0]), away: km(g, INDY) > 40, at: Date.now() }); localStorage.setItem('asc.wx', JSON.stringify(sky)); if (geo.on) keepGeo(Object.assign({}, geo, { tz: j.timezone, dev: devZone() }));
+      paint(); if (shownDay !== today()) { shownDay = today(); cursor = shownDay; render(true); } else if (tab === 'today') render(); return true;
+    } catch (e) { return false; } finally { if (asking === me) asking = 0; }
   }
   function scene() {
     const force = localStorage.getItem('asc.sky'); if (force) return { art: force, fall: force === 'snow' ? 'snow' : force === 'storm' ? 'rain' : null };
-    const d = new Date(), h = d.getHours() + d.getMinutes() / 60, c = sky.code, snow = c != null && ((c >= 71 && c <= 77) || c === 85 || c === 86), rain = c != null && ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95);
+    const d = wall(), h = d.getHours() + d.getMinutes() / 60, c = sky.code, snow = c != null && ((c >= 71 && c <= 77) || c === 85 || c === 86), rain = c != null && ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95);
     const part = h > sky.up - .8 && h < sky.up + 1.1 ? 'dawn' : h > sky.down - 1.2 && h < sky.down + .7 ? 'dusk' : h >= sky.up && h <= sky.down ? 'day' : 'night';
     if (snow) return { art: part === 'night' ? 'snow' : 'storm', fall: 'snow' }; if (rain) return { art: 'storm', fall: 'rain' }; return { art: part, fall: null };
   }
