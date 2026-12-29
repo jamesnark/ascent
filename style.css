@@ -58,7 +58,7 @@ label{display:block;font-size:13.5px;color:var(--dim)} label>input,label>select,
 .omni form{display:flex;align-items:center;gap:6px;padding:7px 7px 7px 22px;border-radius:99px;background:rgba(13,16,34,.42);border:1px solid rgba(255,255,255,.3);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
 .omni form:focus-within{border-color:var(--ac)}
 .omni input{background:none;border:0;padding:0;min-height:44px;font-size:17px;outline:none;min-width:0}
-.omni .mic{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;flex:none} .omni .mic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round} .omni .mic.live{background:var(--bad);color:#300}
+.omni .mic{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;flex:none} .omni .mic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round} .omni .mic.live{background:var(--bad);color:#300;box-shadow:0 0 0 calc(var(--lv,0)*9px) rgba(255,140,120,.35)} .omni .mic .stop{width:14px;height:14px;border-radius:3px;background:currentColor} .omni .mic.busy{animation:think 1.4s ease-in-out infinite}
 .omni .btn{border-radius:99px;min-height:44px;padding:8px 20px}
 .guess{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .guess div{display:flex;gap:9px;align-items:baseline;padding:9px 15px;border-radius:14px;background:var(--glass);border:1px solid var(--faint);font-size:14.5px;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);width:fit-content;max-width:100%}

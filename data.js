@@ -5,7 +5,7 @@
    - study-hub/state.json      Tasks and cleared items, shared with Study Hub.
    - study-hub/data.json       Classroom and PowerSchool, read only.
    - ascent/map.json           Street map for the Train tab, read only.
-   - ascent/ai.json            Claude key and monthly cap for the text box. */
+   - ascent/ai.json            Claude key and monthly cap for the text box, Groq key and custom words for the mic. */
 const DB = (() => {
   'use strict';
   const load = (k, d) => { try { const x = JSON.parse(localStorage.getItem(k)); return x == null ? d : x; } catch (e) { return d; } };
@@ -66,7 +66,7 @@ const DB = (() => {
   let school = load('asc.school', { classes: [], assignments: [], powerschool: [], grades: [], trainers: [], generated: null });
   let map = load('asc.map', null), mapAt = load('asc.mapAt', 0);
   let ai = load('asc.ai', { key: null, cap: 5 }), aiAt = 0;
-  const setAi = (v) => { ai = { key: (v && v.key) || null, cap: v && v.cap > 0 ? v.cap : 5 }; aiAt = Date.now(); keep('asc.ai', ai); };
+  const setAi = (v) => { ai = { key: (v && v.key) || null, cap: v && v.cap > 0 ? v.cap : 5, groq: (v && v.groq) || null, words: (v && v.words) || '' }; aiAt = Date.now(); keep('asc.ai', ai); };
 
   let timer = null, running = null, again = false;
   function queue(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }
