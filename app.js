@@ -244,7 +244,7 @@
     return [r.title, [r.cls, r.rep ? REP(r.rep) : r.date ? ago(r.date) : r.type === 'task' ? 'no day' : null, ft(r.time), r.dur ? r.dur + ' min' : null].filter(Boolean).join(' · ')];
   }
   function guess() { const g = $('#guess'); if (!g) return; if (DB.ai.key) { g.innerHTML = card(); return; } g.innerHTML = draft.trim().length < 3 ? '' : Parse.all(draft, ctx()).map(r => { const [a, b] = describe(r); return `<div><b>${esc(a)}</b><span class="dim">${esc(b)}</span></div>`; }).join(''); }
-  const iso = (date, time) => date ? new Date(date + 'T' + (time || '23:59') + ':00').toISOString() : null;
+  const iso = (date, time) => date ? date + 'T' + (time || '23:59') : null;
   function commit(list) {
     const undoA = {}, undoH = [], put = {}, hops = []; let to = null;
     for (const r of list) {
