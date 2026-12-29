@@ -4,7 +4,8 @@
    - dry-january/2027.json     Same format, shared with the Dry January site.
    - study-hub/state.json      Tasks and cleared items, shared with Study Hub.
    - study-hub/data.json       Classroom and PowerSchool, read only.
-   - ascent/map.json           Street map for the Train tab, read only. */
+   - ascent/map.json           Street map for the Train tab, read only.
+   - ascent/ai.json            Claude key and monthly cap for the text box. */
 const DB = (() => {
   'use strict';
   const load = (k, d) => { try { const x = JSON.parse(localStorage.getItem(k)); return x == null ? d : x; } catch (e) { return d; } };
@@ -64,6 +65,8 @@ const DB = (() => {
 
   let school = load('asc.school', { classes: [], assignments: [], powerschool: [], grades: [], trainers: [], generated: null });
   let map = load('asc.map', null), mapAt = load('asc.mapAt', 0);
+  let ai = load('asc.ai', { key: null, cap: 5 }), aiAt = 0;
+  const setAi = (v) => { ai = { key: (v && v.key) || null, cap: v && v.cap > 0 ? v.cap : 5 }; aiAt = Date.now(); keep('asc.ai', ai); };
 
   let timer = null, running = null, again = false;
   function queue(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }
@@ -75,6 +78,7 @@ const DB = (() => {
       let changed = false, err = null;
       const step = async (f) => { try { if (await f()) changed = true; } catch (e) { err = err || e; } };
       await Promise.all([
+        step(async () => { if (Date.now() - aiAt < 36e5) return false; const was = JSON.stringify(ai), r = await PrivateData.read('ascent/ai.json'); setAi(r.data); return JSON.stringify(ai) !== was; }),
         step(() => A.sync()), step(() => D.sync()), step(() => hub.sync()),
         step(async () => { const r = await PrivateData.read('study-hub/data.json'); if (!r.data || r.data.generated === school.generated) return false; school = r.data; keep('asc.school', school); return true; }),
         step(async () => { if (map && Date.now() - mapAt < 6048e5) return false; const r = await PrivateData.read('ascent/map.json'); if (!r.data) return false; map = r.data; mapAt = Date.now(); keep('asc.map', map); keep('asc.mapAt', mapAt); return true; })
@@ -87,6 +91,7 @@ const DB = (() => {
   }
   return {
     A, D, hub, sync, on: (f) => listeners.push(f), apply, newest,
+    get ai() { return ai; }, async saveAi(change) { setAi(await PrivateData.update('ascent/ai.json', (r) => Object.assign({ key: null, cap: 5 }, r, change), 'Ascent text box settings')); emit('data'); },
     get school() { return school; }, get map() { return map; }, get state() { return state; }, get error() { return error; },
     wipeLocal() { Object.keys(localStorage).filter(k => k.startsWith('asc.')).forEach(k => localStorage.removeItem(k)); }
   };
