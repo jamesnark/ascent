@@ -1,0 +1,394 @@
+(() => {
+  'use strict';
+  const { A, D, hub } = DB, { ymd, plus } = Parse;
+  const $ = (s, r) => (r || document).querySelector(s), view = $('#view');
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const today = () => ymd(new Date());
+  const at = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const diff = (s) => Math.round((Date.UTC(...s.split('-').map((x, i) => i === 1 ? x - 1 : +x)) - Date.UTC(...today().split('-').map((x, i) => i === 1 ? x - 1 : +x))) / 864e5);
+  const add = (s, n) => ymd(plus(at(s), n));
+  const fd = (s, o) => at(s).toLocaleDateString('en-US', o || { weekday: 'short', month: 'short', day: 'numeric' });
+  const ft = (t) => { if (!t) return ''; let [h, m] = t.split(':').map(Number); return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' AM' : ' PM'); };
+  const clock = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
+  const ago = (s) => { const n = diff(s); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 && n < 7 ? fd(s, { weekday: 'long' }) : fd(s); };
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  const cfg = (k, d) => { const v = A.get('cfg/' + k); return v == null ? d : v; };
+  const color = (cls) => { const c = DB.school.classes.find(c => c.name === cls); return c ? c.color : 'var(--ac)'; };
+  const I = {
+    today: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>', plan: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8V6M16 2.8V6"/>',
+    school: '<path d="M2.5 9 12 4.5 21.5 9 12 13.500z"/><path d="M6.500 11.200V16c1.500 1.600 3.300 2.400 5.500 2.400s4-.800 5.500-2.400v-4.800M21.500 9v5.500"/>', train: '<circle cx="15" cy="4.500" r="1.800"/><path d="m5 11 3.500-3.500 4 .5 1.500 4 4 1.500M12.500 8 10 13.500l3.500 3V21.500M9.500 15 8 17.500H4"/>',
+    habits: '<circle cx="12" cy="12" r="8.800"/><path d="m8.300 12.300 2.600 2.600 5-5.500"/>', goals: '<path d="m2.500 19.500 7-13 4 7 2-3 6 9z"/><path d="M9.500 6.500V2.500l4 1.500-4 1.500"/>', settings: '<path d="M4 7.500h9M17.500 7.500H20M4 16.500h2.500M11 16.500h9"/><circle cx="15.200" cy="7.500" r="2.200"/><circle cx="8.700" cy="16.500" r="2.200"/>',
+    check: '<path d="m2.500 6.500 2.600 2.600 5-6"/>', mic: '<rect x="8.500" y="2.500" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3"/>'
+  };
+  const svg = (n, v) => `<svg viewBox="0 0 ${v || 24} ${v || 24}" aria-hidden="true">${I[n]}</svg>`;
+  const TABS = [['today', 'Today'], ['plan', 'Plan'], ['school', 'School'], ['train', 'Train'], ['habits', 'Habits'], ['goals', 'Goals']];
+  let tab = 'today', sub = { plan: 'week', school: 'work' }, cursor = today(), pickDay = null, pickRun = null, what = { cls: null, w: 20, t: 90 }, draft = '';
+
+  /* ---------- everything with a date, in one shape ---------- */
+  const K = (t) => (t.cls || 'Personal') + '|' + t.title;
+  const cleared = (t) => !!hub.dismissed[K(t)];
+  function due(iso) { if (!iso) return [null, null]; const d = new Date(iso), h = d.getHours(), m = d.getMinutes(); return [ymd(d), h === 23 && m === 59 ? null : String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')]; }
+  function tasks() {
+    return DB.school.assignments.map(t => [t, 'class']).concat(hub.tasks.map(t => [t, 'mine'])).map(([t, src]) => {
+      const [date, time] = due(t.due); return { type: 'task', src, id: t.id, title: t.title, cls: t.cls, kind: t.kind, date, time, dur: t.dur || null, done: cleared(t), c: color(t.cls), raw: t };
+    });
+  }
+  const events = () => A.list('event/');
+  const onDay = (e, s) => (e.rep ? s >= e.date && (!e.until || s <= e.until) && e.rep.includes(at(s).getDay()) && !(e.skip || []).includes(s) : e.date === s);
+  function dayItems(s) {
+    const ev = events().filter(e => onDay(e, s)).map(e => ({ type: 'event', id: e.id, title: e.title, time: e.time, dur: e.dur, rep: e.rep, date: s, c: 'var(--ac)' }));
+    return tasks().filter(t => t.date === s).concat(ev).sort((a, b) => (a.time || '99').localeCompare(b.time || '99') || (a.type < b.type ? -1 : 1));
+  }
+  const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+
+  /* classes by rotation day, worked out from the last day number you set */
+  function classesOn(s) {
+    const a = cfg('day'), rot = cfg('rotation'), dow = at(s).getDay(); if (!a || !rot || dow === 0 || dow === 6 || s < a.date) return null;
+    let n = a.n, d = a.date, steps = 0; while (d < s && steps++ < 20) { d = add(d, 1); const w = at(d).getDay(); if (w && w < 6) n = n % 8 + 1; } if (d !== s) return null;
+    return { n, sure: d === a.date, list: rot.map(r => ((n + r - 1) % 8 + 8) % 8 + 1).map(p => ({ p, c: DB.school.classes.find(c => c.period === p) })) };
+  }
+
+  /* warnings that need no AI: stacked tests, a busy night before a test, overlapping times */
+  function warnings() {
+    const out = [], name = (s) => ago(s).toLowerCase().replace(/^[a-z]/, c => diff(s) > 1 ? c.toUpperCase() : c);
+    for (let i = 0; i < 10; i++) {
+      const s = add(today(), i), it = dayItems(s).filter(x => !x.done), tests = it.filter(x => x.kind === 'test');
+      const studied = (t) => tasks().concat(events()).some(x => /^study/i.test(x.title) && x.title.includes(t.title) && !x.done);
+      if (tests.length > 1) out.push({ id: 'stack-' + s, text: `${tests.length} tests on ${name(s)}: ${tests.map(t => t.title).join(' and ')}.`, study: tests.find(t => !studied(t)), s });
+      else if (tests.length && i > 0) {
+        const eve = dayItems(add(s, -1)).filter(x => x.type === 'event' && !/^study/i.test(x.title) && (!x.time || mins(x.time) >= 900) && !(diff(x.date) < 0));
+        if (eve.length && !studied(tests[0])) out.push({ id: 'eve-' + s + tests[0].title, text: `${tests[0].title} is ${name(s)}, and you have ${eve.map(x => x.title.toLowerCase()).join(' and ')} the day before.`, study: tests[0], s });
+      }
+      const timed = it.filter(x => x.time && x.type === 'event'); timed.forEach((a, j) => { const b = timed[j + 1]; if (b && mins(b.time) < mins(a.time) + (a.dur || 60)) out.push({ id: 'over-' + s + a.id + b.id, text: `${a.title} (${ft(a.time)}) and ${b.title} (${ft(b.time)}) overlap ${name(s)}.` }); });
+    }
+    return out.filter(w => !A.get('hide/' + w.id)).slice(0, 3);
+  }
+  function studyDay(s) { const n = Math.max(0, diff(s) - 2); return add(today(), n); }
+
+  /* ---------- pieces ---------- */
+  function item(x, o) {
+    o = o || {}; const n = x.date ? diff(x.date) : null;
+    const meta = [x.cls || null, o.date && x.date ? ago(x.date) : null, x.time ? ft(x.time) : null, x.dur ? x.dur + ' min' : null].filter(Boolean).join(' · ');
+    const lead = x.type === 'task' ? `<button class="tick" role="checkbox" aria-checked="${x.done}" aria-label="Done: ${esc(x.title)}" data-act="tick" data-k="${esc(K(x))}">${svg('check', 12)}</button>` : '<span class="mark"></span>';
+    const open = x.type === 'event' ? `data-act="edit-event" data-id="${x.id}" data-date="${x.date}"` : x.src === 'mine' ? `data-act="edit-task" data-id="${x.id}"` : '';
+    return `<div class="it${x.done ? ' done' : ''}" style="--c:${x.c}">${lead}<${open ? 'button' : 'div'} class="t" ${open}>${esc(x.title)}${meta ? `<small class="${n < 0 && !x.done && !o.soft ? 'late' : ''}">${esc(meta)}</small>` : ''}</${open ? 'button' : 'div'}>${x.kind === 'test' ? '<span class="end">Test</span>' : ''}</div>`;
+  }
+  const list = (a, none, o) => a.length ? `<div class="items">${a.map(x => item(x, o)).join('')}</div>` : `<p class="empty">${none}</p>`;
+  const seg = (name, opts, cur) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button data-act="sub" data-n="${name}" data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
+  const syncBtn = () => { const s = DB.state; return `<button class="sync" data-act="settings" data-s="${s}"><i></i><span>${{ ok: 'Synced', busy: 'Syncing', off: 'Connect', err: DB.error && DB.error.code === 'offline' ? 'Offline' : 'Sync problem' }[s]}</span></button>`; };
+  const top = (t, extra) => `<div class="top"><h1>${t}</h1><div class="row">${extra || ''}${syncBtn()}</div></div>`;
+
+  /* ---------- habits, using the same answers as the Dry January site ---------- */
+  const ch = () => cfg('challenge');
+  const hv = (s, id) => D.get(s + '/' + id);
+  function hres(s, id) { const c = ch(); if (id !== c.group.id) return hv(s, id); const v = c.group.items.map(f => hv(s, f[0])); return v.includes('slip') ? 'slip' : v.every(x => x === 'kept') ? 'kept' : null; }
+  const hall = () => ch().habits.concat([{ id: ch().group.id, name: ch().group.name }]);
+  const hday = (n) => add(ch().start, n - 1);
+  const hnow = () => -Math.round((at(ch().start) - at(today())) / 864e5) + 1;
+  const hdone = (s) => hall().every(h => hres(s, h.id));
+  function hstats(id) {
+    const c = ch(), n = hnow(); let kept = 0, best = 0, run = 0, slip = 0, now = 0;
+    for (let d = 1; d <= c.days; d++) { const r = hres(hday(d), id); if (r === 'kept') { kept++; best = Math.max(best, ++run); } else { if (r === 'slip') slip++; run = 0; } }
+    let d = Math.min(n, c.days); if (d >= 1 && d === n && !hres(hday(d), id)) d--; while (d >= 1 && hres(hday(d), id) === 'kept') { now++; d--; }
+    return { kept, best, now, slip, answered: kept + slip };
+  }
+  function questions(s) {
+    const c = ch(), g = c.group, r = hres(s, g.id), slips = g.items.filter(f => hv(s, f[0]) === 'slip').length;
+    return c.habits.map(h => { const v = hv(s, h.id); return `<div class="q"><span id="q-${h.id}">${esc(h.q)}</span><div class="yn" role="group" aria-labelledby="q-${h.id}"><button data-act="ans" data-id="${h.id}" data-day="${s}" data-v="slip" aria-pressed="${v === 'slip'}">Yes</button><button data-act="ans" data-id="${h.id}" data-day="${s}" data-v="kept" aria-pressed="${v === 'kept'}">No</button></div></div>`; }).join('') +
+      `<div class="q" style="display:block"><span>${esc(g.name)}</span><button class="all" role="checkbox" aria-checked="${r === 'kept' ? 'true' : r === 'slip' ? 'mixed' : 'false'}" data-act="ansall" data-day="${s}">${r === 'slip' ? `Avoided ${g.items.length - slips} of ${g.items.length}` : 'Avoided all of it'}</button><p class="dim sm" style="margin-bottom:9px">Had one? Tap it.</p><div class="row">${g.items.map(f => `<button class="chip" data-act="food" data-id="${f[0]}" data-day="${s}" data-s="${hv(s, f[0]) || ''}" aria-pressed="${hv(s, f[0]) === 'slip'}">${esc(f[1])}</button>`).join('')}</div></div>`;
+  }
+
+  /* ---------- training ---------- */
+  const runs = () => A.list('run/').sort((a, b) => b.date.localeCompare(a.date) || (b.id > a.id ? 1 : -1));
+  const lifts = () => A.list('lift/').sort((a, b) => b.date.localeCompare(a.date) || (b.id > a.id ? 1 : -1));
+  function week(off) { const s = add(today(), -((at(today()).getDay() + 6) % 7) + 7 * (off || 0)); return [0, 1, 2, 3, 4, 5, 6].map(i => add(s, i)); }
+  const milesOn = (s) => runs().filter(r => r.date === s).reduce((a, r) => a + (r.mi || 0), 0);
+  function vdot(sec, m) { const t = sec / 60, v = m / t; return (-4.6 + .182258 * v + .000104 * v * v) / (.8 + .1894393 * Math.exp(-.012778 * t) + .2989558 * Math.exp(-.1932605 * t)); }
+  const vel = (o2) => (-.182258 + Math.sqrt(.182258 ** 2 + 4 * .000104 * (o2 + 4.6))) / (2 * .000104); // metres per minute
+  function paces() {
+    const pr = cfg('prs', []).filter(p => p.m >= 1500); const best = pr.map(p => ({ p, v: vdot(p.sec, p.m) })).sort((a, b) => b.v - a.v)[0]; if (!best) return null;
+    const per = (f, m) => clock(m / vel(best.v * f) * 60), mile = 1609.34;
+    return { from: best.p, rows: [['Easy', per(.7, mile) + ' to ' + per(.62, mile) + ' /mi'], ['Tempo', per(.88, mile) + ' /mi'], ['Intervals', per(.975, 400) + ' /400 · ' + per(.975, 1000) + ' /1000'], ['Fast reps', per(1.06, 200) + ' /200 · ' + per(1.06, 400) + ' /400']] };
+  }
+
+  /* ---------- goals ---------- */
+  const goals = () => cfg('goals', []).map(g => Object.assign({ shared: true }, g)).concat(A.list('goal/'));
+  const gdone = (g) => g.shared ? D.get('goal/' + g.id) === true : !!g.done;
+  const saved = (g) => A.list('save/' + g.id + '/').reduce((a, s) => a + s.amt, 0);
+  const cash = (n) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+  /* ---------- screens ---------- */
+  function hello() { const h = new Date().getHours(); return h < 4 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
+  function brief() {
+    if (new Date().getHours() < 17) return '';
+    const s = add(today(), 1), it = dayItems(s).filter(x => !x.done), c = classesOn(s), pack = [];
+    if (it.some(x => /\b(run|practice|meet|race|track)\b/i.test(x.title))) pack.push('running shoes and kit'); else if (it.some(x => /\b(gym|lift)\b/i.test(x.title))) pack.push('gym clothes');
+    it.forEach(x => { const m = x.title.match(/^bring (?:your |a |the )?(?:copy of )?(.+?)(?: to class)?!?$/i); if (m) pack.push(m[1]); });
+    if (it.some(x => x.kind === 'test' && /algebra|chem/i.test(x.cls || ''))) pack.push('calculator');
+    if (!it.length && !c) return '';
+    return `<div class="sub"><h3>Tomorrow <small class="dim">${fd(s)}</small></h3>${c ? `<p class="sm" style="margin-bottom:6px">Day ${c.n}${c.sure ? '' : ' (my guess)'}: ${c.list.map(x => esc(x.c ? x.c.name : 'Free')).join(', ')}</p>` : ''}${list(it, 'Nothing due.')}${pack.length ? `<p class="sm" style="margin-top:4px">Pack: ${esc(pack.join(', '))}.</p>` : ''}</div>`;
+  }
+  function todayView() {
+    const s = today(), it = dayItems(s), open = tasks().filter(t => !t.done), late = open.filter(t => t.src === 'mine' && t.date && diff(t.date) < 0), some = open.filter(t => t.src === 'mine' && !t.date);
+    const next = open.filter(t => t.date && diff(t.date) > 0 && diff(t.date) <= 14).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4), miss = missing().length, w = week(), mi = w.map(milesOn), tot = mi.reduce((a, b) => a + b, 0), hi = Math.max(3, ...mi);
+    const c = ch(), g0 = goals().filter(g => !gdone(g)), cls = classesOn(s), mine = late.concat(it, some);
+    let hab = '<p class="empty">No challenge set.</p>';
+    if (c) { const n = hnow(), left = 1 - n; hab = n < 1 ? `<p class="big num">${left}</p><p class="dim">${left === 1 ? 'day' : 'days'} to go</p><p class="sm dim push">First check-in is ${fd(c.start, { weekday: 'long' })}.</p>` : n > c.days ? `<p class="big">Done</p><p class="dim">${c.days} days finished</p><div class="push"><button class="btn tiny" data-act="go" data-v="habits">See recap</button></div>` : `<p class="big num">Day ${n}</p><p class="dim">of ${c.days}</p><div class="pips" style="margin-top:14px">${hall().map(h => `<i class="${hres(s, h.id) || ''}"></i>`).join('')}</div><div class="push"><button class="btn tiny${hdone(s) ? '' : ' main'}" data-act="go" data-v="habits">${hdone(s) ? 'Answered' : 'Check in'}</button></div>`; }
+    return `<div class="today"><section class="hero"><div class="row" style="justify-content:space-between;align-items:flex-start"><p class="date">${fd(s, { weekday: 'long', month: 'long', day: 'numeric' })}${sky.temp != null ? ` · ${Math.round(sky.temp)}° in Indy` : ''}</p>${syncBtn()}</div><h1>${hello()}${cfg('name') ? ', ' + esc(cfg('name')) : ''}</h1>
+      <div class="omni"><form data-form="omni"><input id="omni" autocomplete="off" enterkeyhint="done" aria-label="Add anything" placeholder="${innerWidth < 500 ? 'Type or say anything' : 'Type your day, a run, anything'}" value="${esc(draft)}">${window.webkitSpeechRecognition ? `<button type="button" class="mic" data-act="mic" aria-label="Speak">${svg('mic')}</button>` : ''}<button class="btn main">Add</button></form><div class="guess" id="guess"></div></div></section>
+      <div class="space"></div><div class="alerts">${warnings().map(w => `<div class="alert"><p>${esc(w.text)}</p>${w.study ? `<button class="btn tiny" data-act="study" data-t="${esc(w.study.title)}" data-c="${esc(w.study.cls || '')}" data-s="${w.s}">Study ${ago(studyDay(w.s)).toLowerCase().replace(/^(?!today|tom)./, x => x.toUpperCase())}?</button>` : ''}<button class="btn tiny" data-act="hide" data-id="${esc(w.id)}">Dismiss</button></div>`).join('')}</div>
+      <div class="cards"><section class="panel"><h2>Today ${cls ? `<small class="dim">Day ${cls.n}${cls.sure ? '' : '?'}</small>` : ''}</h2>${cls ? `<p class="sm dim" style="margin-bottom:6px">${cls.list.map(x => esc(x.c ? x.c.name : 'Free')).join(' · ')}</p>` : ''}${list(mine, 'Nothing planned. Type something above.', { date: false })}${brief()}</section>
+      <section class="panel"><h2>Coming up</h2>${list(next, 'Clear for two weeks.', { date: true })}${miss ? `<div class="push"><button class="btn tiny" data-act="go" data-v="school"><span class="late">${plural(miss, 'missing assignment')}</span></button></div>` : ''}</section>
+      <section class="panel"><h2>Training</h2><p class="big num">${Math.round(tot * 10) / 10}</p><p class="dim">miles this week</p><div class="push"><div class="bars">${mi.map(m => `<i class="${m ? 'on' : ''}" style="height:${m ? 8 + m / hi * 92 : 6}%" title="${m} mi"></i>`).join('')}</div><div class="bl"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div></div></section>
+      <section class="panel"><h2>${c ? esc(c.title) : 'Habits'}</h2>${hab}${g0.filter(g => g.target).slice(0, 1).map(g => `<p class="sm" style="margin-top:14px">${esc(g.name)} <span class="dim num">${cash(saved(g))}</span></p><div class="prog"><i style="width:${Math.min(100, saved(g) / g.target * 100)}%"></i></div>`).join('')}</section></div>
+      <div class="panel strip">${[...Array(14)].map((_, i) => { const d = add(s, i), a = dayItems(d).filter(x => !x.done); return `<button data-act="day" data-day="${d}" class="${i ? '' : 'now'}" aria-label="${fd(d)}, ${plural(a.length, 'item')}">${i ? fd(d, at(d).getDate() === 1 ? { month: 'short' } : { weekday: 'short' }) : 'Today'}<b>${at(d).getDate()}</b><span class="dots">${a.slice(0, 5).map(x => `<i style="--c:${x.c}"></i>`).join('')}</span></button>`; }).join('')}</div>
+      <section class="panel" style="margin-top:14px"><label>One line about today. It stays in your private data.<input data-journal value="${esc(A.get('journal/' + s) || '')}" maxlength="400" placeholder="What happened?"></label></section></div>`;
+  }
+
+  function planView() {
+    const wk = sub.plan === 'week', c = at(cursor); let title, body;
+    if (wk) {
+      const s = add(cursor, -c.getDay()), days = [...Array(7)].map((_, i) => add(s, i)); title = fd(days[0], { month: 'short', day: 'numeric' }) + ' to ' + fd(days[6], at(days[6]).getMonth() === at(days[0]).getMonth() ? { day: 'numeric' } : { month: 'short', day: 'numeric' });
+      body = `<div class="panel week">${days.map(d => { const cl = classesOn(d); return `<section class="day${d === today() ? ' now' : ''}"><header>${fd(d, { weekday: 'short' })} <b>${at(d).getDate()}</b>${cl ? `<span class="sm">Day ${cl.n}${cl.sure ? '' : '?'}</span>` : ''}</header>${dayItems(d).map(x => `<button class="pill${x.done ? ' done' : ''}" style="--c:${x.c}" ${x.type === 'event' ? `data-act="edit-event" data-id="${x.id}" data-date="${d}"` : x.src === 'mine' ? `data-act="edit-task" data-id="${x.id}"` : `data-act="tick" data-k="${esc(K(x))}"`}>${esc(x.title)}<small>${[x.cls, ft(x.time)].filter(Boolean).map(esc).join(' · ')}</small></button>`).join('')}${runs().filter(r => r.date === d).map(r => `<button class="pill" data-act="run" data-id="${r.id}">${r.mi ? r.mi + ' mi' : 'Run'}<small>${r.sec ? clock(r.sec) : 'Logged run'}</small></button>`).join('')}<button class="plus" data-act="new" data-day="${d}" aria-label="Add on ${fd(d)}">+</button></section>`; }).join('')}</div>`;
+    } else {
+      title = fd(cursor, { month: 'long', year: 'numeric' }); const f = ymd(new Date(c.getFullYear(), c.getMonth(), 1)), s = add(f, -at(f).getDay()), n = Math.ceil((at(f).getDay() + new Date(c.getFullYear(), c.getMonth() + 1, 0).getDate()) / 7) * 7;
+      body = `<div class="panel month">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(x => `<div class="h">${x}</div>`).join('')}${[...Array(n)].map((_, i) => { const d = add(s, i), a = dayItems(d); return `<button data-act="day" data-day="${d}" class="${at(d).getMonth() !== c.getMonth() ? 'out ' : ''}${d === today() ? 'now' : ''}" aria-label="${fd(d)}, ${plural(a.length, 'item')}"><b>${at(d).getDate()}</b>${a.slice(0, 4).map(x => `<span style="--c:${x.c}">${esc(x.title)}</span>`).join('')}</button>`; }).join('')}</div>`;
+    }
+    const loose = tasks().filter(t => !t.done && !t.date && t.src === 'mine');
+    return top(title, `${seg('plan', [['week', 'Week'], ['month', 'Month']], sub.plan)}<button class="btn" data-act="move" data-n="-1" aria-label="Earlier">‹</button><button class="btn" data-act="move" data-n="0">Now</button><button class="btn" data-act="move" data-n="1" aria-label="Later">›</button>`) + body + (loose.length ? `<section class="panel" style="margin-top:14px"><h2>No day yet</h2>${list(loose, '')}</section>` : '');
+  }
+
+  const ps = (b) => DB.school.powerschool.filter(p => p.bucket === b);
+  const missing = () => ps('zero').filter(p => !cleared(p));
+  function psRow(p, tick) {
+    const sc = p.score === null ? 'Not graded' : p.score + '/' + p.possible, done = cleared(p);
+    return `<div class="it${done ? ' done' : ''}" style="--c:${color(p.cls)}">${tick ? `<button class="tick" role="checkbox" aria-checked="${done}" aria-label="Clear: ${esc(p.title)}" data-act="tick" data-k="${esc(K(p))}">${svg('check', 12)}</button>` : '<span class="mark"></span>'}<div class="t">${esc(p.title)}<small>${esc([p.cls, p.due ? fd(p.due, { month: 'short', day: 'numeric' }) : null, p.cat].filter(Boolean).join(' · '))}</small></div><span class="end num${p.bucket === 'zero' ? ' late' : ''}">${sc}</span></div>`;
+  }
+  function whatIf() {
+    const G = DB.school.grades.filter(g => g.scale !== 'points' && g.pct != null); if (!G.length) return '';
+    const g = G.find(x => x.cls === what.cls) || G[0], need = (what.t - g.pct * (1 - what.w / 100)) / (what.w / 100);
+    return `<section class="panel"><h2>What do I need?</h2><div class="stack"><label>Class<select data-what="cls">${G.map(x => `<option${x === g ? ' selected' : ''}>${esc(x.cls)}</option>`).join('')}</select></label><label>This test is worth <b class="num" id="wv">${what.w}%</b> of the grade<input type="range" min="1" max="60" value="${what.w}" data-what="w"></label><label>I want at least <b class="num" id="wt">${what.t}%</b><input type="range" min="60" max="100" value="${what.t}" data-what="t"></label><p id="wr" class="num">${need > 100 ? `<b>${need.toFixed(1)}%</b>, so not with this one alone.` : need <= 0 ? '<b>You are already there</b>, whatever you score.' : `You need <b>${need.toFixed(1)}%</b> on it.`}</p><p class="dim sm">Now ${g.pct}%. This assumes the test moves your whole grade by that weight, so treat it as an estimate.</p></div></section>`;
+  }
+  function schoolView() {
+    const S = DB.school, tabs = seg('school', [['work', 'Work'], ['grades', 'Grades'], ['study', 'Study'], ['cleared', 'Cleared']], sub.school); let b = '';
+    const link = (g) => (cfg('gradeUrl') || '').replace('{frn}', g.frn);
+    if (!S.generated) b = '<section class="panel"><p class="empty">Connect sync to see your classes.</p></section>';
+    else if (sub.school === 'work') {
+      const open = tasks().filter(t => !t.done && t.cls), by = {}; open.sort((a, b) => (a.date || '9').localeCompare(b.date || '9')).forEach(t => (by[t.cls] = by[t.cls] || []).push(t));
+      const un = ps('ungraded').filter(p => p.due && p.due < today() && !cleared(p));
+      b = `<div class="cols"><div class="stack"><section class="panel"><h2>Actually missing <small class="dim">${missing().length}</small></h2><p class="dim sm" style="margin-bottom:6px">Scored zero in PowerSchool. Tick one to clear it for good.</p>${missing().length ? `<div class="items">${missing().map(p => psRow(p, 1)).join('')}</div>` : '<p class="empty">Nothing missing.</p>'}</section>${un.length ? `<section class="panel"><h2>Past due, no grade yet <small class="dim">${un.length}</small></h2><p class="dim sm">Probably just not graded. Worth a glance.</p><div class="items">${un.map(p => psRow(p, 1)).join('')}</div></section>` : ''}</div><section class="panel"><h2>Open work <small class="dim">${open.length}</small></h2>${Object.keys(by).sort().map(k => `<h3 style="margin:12px 0 2px"><span class="cdot" style="--c:${color(k)}"></span>${esc(k)}</h3>${list(by[k], '', { date: true, soft: true })}`).join('') || '<p class="empty">All clear.</p>'}</section></div>`;
+    } else if (sub.school === 'grades') {
+      const low = ps('lowscore'), ff = ps('falseflag');
+      b = `<div class="cols"><section class="panel"><h2>Grades <small class="dim">updated ${new Date(S.psGenerated || S.generated).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</small></h2>${S.grades.map(g => `<a class="g" style="text-decoration:none" target="_blank" rel="noopener" ${link(g) ? `href="${esc(link(g))}"` : ''}><b>${esc(g.letter)}</b><span><i class="cdot" style="--c:${color(g.cls)}"></i>${esc(g.cls)}</span><span class="num dim" style="flex:none">${g.pct == null ? '' : g.scale === 'points' ? g.pct + ' pts' : g.pct + '%'}</span></a>`).join('')}</section><div class="stack">${whatIf()}${low.length ? `<section class="panel"><h2>Scores under 60% <small class="dim">${low.length}</small></h2><p class="dim sm">Turned in, but these are pulling the grade down.</p><div class="items">${low.map(p => psRow(p)).join('')}</div></section>` : ''}${ff.length ? `<section class="panel"><details><summary>${ff.length} flagged missing but full credit. You owe nothing here.</summary><div class="items">${ff.map(p => psRow(p)).join('')}</div></details></section>` : ''}</div></div>`;
+    } else if (sub.school === 'study') {
+      const tests = tasks().filter(t => !t.done && t.kind === 'test' && t.date && diff(t.date) >= 0).sort((a, b) => a.date.localeCompare(b.date)), T = S.trainers || [], card = (x) => `<div class="it" style="--c:${color(x.cls)}"><span class="mark"></span><div class="t">${esc(x.cls)}<small>${esc(x.label)}${x.terms ? ' · ' + x.terms + ' cards' : ''}</small></div><a class="btn tiny" href="../ush-study/${esc(x.file)}">Open</a></div>`, cur = T.filter(x => !x.past), old = T.filter(x => x.past);
+      b = `<div class="cols"><div class="stack"><section class="panel"><h2>Tests ahead</h2>${list(tests, 'None on the calendar.', { date: true })}</section><section class="panel"><h2>Classroom</h2><div class="row">${S.classes.map(c => `<a class="btn tiny" target="_blank" rel="noopener" href="https://classroom.google.com/c/${esc(c.id)}"><i class="cdot" style="--c:${c.color};margin:0"></i>${esc(c.name)}</a>`).join('')}</div></section></div><section class="panel"><h2>Trainers</h2><div class="items">${cur.map(card).join('') || '<p class="empty">None active.</p>'}</div>${old.length ? `<details><summary>${old.length} older trainers</summary><div class="items">${old.map(card).join('')}</div></details>` : ''}</section></div>`;
+    } else {
+      const ks = Object.keys(hub.dismissed).sort((a, b) => String(hub.dismissed[b].at).localeCompare(String(hub.dismissed[a].at)));
+      b = `<section class="panel"><h2>Cleared</h2><p class="dim sm" style="margin-bottom:6px">Untick one to bring it back.</p><div class="items">${ks.map(k => { const d = hub.dismissed[k]; return `<div class="it" style="--c:${color(d.cls)}"><button class="tick" role="checkbox" aria-checked="true" aria-label="Bring back: ${esc(d.title)}" data-act="tick" data-k="${esc(k)}">${svg('check', 12)}</button><div class="t">${esc(d.title || k)}<small>${esc([d.cls || 'Personal', d.at ? new Date(d.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null, d.note].filter(Boolean).join(' · '))}</small></div></div>`; }).join('') || '<p class="empty">Nothing cleared yet.</p>'}</div></section>`;
+    }
+    return top('School', tabs) + b;
+  }
+
+  function trainView() {
+    const R = runs(), L = lifts(), w = week(), tot = w.reduce((a, d) => a + milesOn(d), 0), last = week(-1).reduce((a, d) => a + milesOn(d), 0), p = paces(), r = R.find(x => x.id === pickRun), routed = R.filter(x => x.rt).length;
+    const info = r ? `<p class="big num">${r.mi || '?'} mi</p><p class="dim">${ago(r.date)}${r.sec ? ' · ' + clock(r.sec) : ''}${r.sec && r.mi ? ' · ' + clock(r.sec / r.mi) + ' /mi' : ''}</p>${r.note ? `<p class="sm" style="margin-top:6px">${esc(r.note)}</p>` : ''}${r.splits && r.splits.length ? `<p class="sm num dim" style="margin-top:6px">Splits ${r.splits.map(clock).join(', ')}</p>` : ''}<div class="row" style="margin-top:10px"><button class="btn tiny" data-act="run" data-id="${r.id}">Whole map</button><button class="btn tiny" data-act="edit-run" data-id="${r.id}">Edit</button></div>` : `<p class="big num">${Math.round(tot * 10) / 10} mi</p><p class="dim">this week${last ? ', ' + Math.round(last * 10) / 10 + ' last week' : ''}</p>`;
+    return top('Train', '<button class="btn" data-act="import">Import GPX</button><button class="btn main" data-act="new-run">Log a run</button>') +
+      `<div class="mapwrap"><canvas id="map" role="img" aria-label="Map of your runs"></canvas><div class="mapinfo">${info}${!routed ? '<p class="dim sm" style="margin-top:10px">Your routes will glow here once a run has GPS.</p>' : ''}</div>${DB.map ? '<a class="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>' : ''}</div>
+      <div class="cols"><section class="panel"><h2>Runs</h2>${R.length ? R.slice(0, 30).map(x => `<button class="run" data-act="${x.rt ? 'run' : 'edit-run'}" data-id="${x.id}" aria-pressed="${x.id === pickRun}"><span>${x.mi ? x.mi + ' mi' : 'Run'}${x.rt ? ' <small style="display:inline">on map</small>' : ''}<small>${esc([ago(x.date), x.note].filter(Boolean).join(' · '))}</small></span><span class="num dim" style="flex:none;text-align:right">${x.sec ? clock(x.sec) : ''}<small>${x.sec && x.mi ? clock(x.sec / x.mi) + ' /mi' : ''}</small></span></button>`).join('') : '<p class="empty">No runs yet. On Today, try "ran 5 miles in 38:20 easy".</p>'}</section>
+      <div class="stack">${p ? `<section class="panel"><h2>Your paces <small class="dim">from your ${esc(p.from.name)}</small></h2><table>${p.rows.map(x => `<tr><td>${x[0]}</td><td class="num">${x[1]}</td></tr>`).join('')}</table><p class="dim sm" style="margin-top:8px">Estimates. Your coach's numbers win.</p></section>` : ''}<section class="panel"><h2>PRs <button class="btn tiny" data-act="prs">Edit</button></h2><table>${cfg('prs', []).map(x => `<tr><td>${esc(x.name)}</td><td class="num">${clock(x.sec)}</td></tr>`).join('')}</table></section><section class="panel"><h2>Lifting</h2>${L.length ? `<table>${L.slice(0, 12).map(x => `<tr><td>${esc(x.name)}<br><small>${ago(x.date)}</small></td><td class="num">${x.sets} x ${x.reps}${x.wt ? ' at ' + x.wt : ''} <button class="btn tiny" data-act="del" data-k="lift/${x.id}" aria-label="Delete ${esc(x.name)}">×</button></td></tr>`).join('')}</table>` : '<p class="empty">Nothing logged. Try "bench 3x8 at 135" on Today.</p>'}</section></div></div>`;
+  }
+
+  function habitsView() {
+    const c = ch(); if (!c) return top('Habits') + '<section class="panel"><p class="empty">Connect sync to load your challenge.</p></section>';
+    const n = hnow(), all = hall(), lastD = Math.min(n, c.days), d = pickDay && pickDay <= today() && pickDay >= c.start ? pickDay : lastD >= 1 ? hday(lastD) : null; let ask, recap = '';
+    const missed = []; for (let i = 1; i < Math.min(n, c.days + 1); i++) if (!hdone(hday(i)) && hday(i) !== d) missed.push(hday(i));
+    if (!d) ask = `<section class="panel"><p class="big num">${1 - n}</p><p class="dim">${1 - n === 1 ? 'day' : 'days'} until ${fd(c.start, { month: 'long', day: 'numeric' })}</p><p style="margin-top:14px">Your first questions show up here on ${fd(c.start, { weekday: 'long' })}.</p><p class="dim sm" style="margin-top:8px">${all.map(h => esc(h.name)).join(' · ')}</p></section>`;
+    else ask = `<section class="panel"><h2>${ago(d)} <small class="dim">Day ${Math.round((at(d) - at(c.start)) / 864e5) + 1} of ${c.days}</small></h2>${questions(d)}${missed.length ? `<button class="btn" style="margin-top:12px" data-act="hday" data-day="${missed[0]}">Fill in ${fd(missed[0], { month: 'short', day: 'numeric' })}</button>` : ''}</section>`;
+    if (n > c.days) { const st = all.map(h => Object.assign({ name: h.name }, hstats(h.id))).filter(x => x.answered), rate = (x) => x.kept / x.answered; if (st.length) { const s2 = st.slice().sort((a, b) => rate(b) - rate(a)), lg = st.slice().sort((a, b) => b.best - a.best)[0], pf = [...Array(c.days)].filter((_, i) => all.every(h => hres(hday(i + 1), h.id) === 'kept')).length; recap = `<section class="panel" style="margin-bottom:14px"><h2>Your recap</h2><table><tr><td>Perfect days</td><td>${pf} of ${c.days}</td></tr><tr><td>Best habit</td><td>${esc(s2[0].name)}</td></tr><tr><td>Hardest habit</td><td>${esc(s2[s2.length - 1].name)}</td></tr><tr><td>Longest streak</td><td>${plural(lg.best, 'day')} (${esc(lg.name)})</td></tr></table></section>`; } }
+    return top(esc(c.title)) + recap + `<div class="cols">${ask}<div class="stack"><section class="panel"><h2>Month</h2><div class="hgrid">${[...Array(at(c.start).getDay())].map(() => '<span></span>').join('')}${[...Array(c.days)].map((_, i) => { const s = hday(i + 1); return `<button data-act="hday" data-day="${s}" ${i + 1 > n ? 'disabled' : ''} class="${i + 1 === n ? 'now ' : ''}${s === d ? 'sel' : ''}" aria-label="${fd(s)}: ${all.map(h => h.name + ' ' + ({ kept: 'kept', slip: 'slipped' }[hres(s, h.id)] || 'no answer')).join(', ')}">${at(s).getDate()}<span class="pips">${all.map(h => `<i class="${hres(s, h.id) || ''}"></i>`).join('')}</span></button>`; }).join('')}</div></section><section class="panel"><h2>Streaks</h2><table>${all.map(h => { const s = hstats(h.id); return `<tr><td>${esc(h.name)}</td><td class="num">${s.now ? plural(s.now, 'day') + ' in a row' : 'No streak yet'}<br><small>${s.kept} of ${c.days} kept</small></td></tr>`; }).join('')}</table></section></div></div>`;
+  }
+
+  function goalsView() {
+    return top('Goals', '<button class="btn main" data-act="new-goal">Add a goal</button>') + `<div class="cols">${goals().map(g => { const dn = gdone(g), s = g.target ? saved(g) : 0; return `<section class="panel goal"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><button class="tick" style="width:30px;height:30px" role="checkbox" aria-checked="${dn}" aria-label="Reached: ${esc(g.name)}" data-act="goal" data-id="${esc(g.id)}">${svg('check', 12)}</button><h3 style="flex:1">${esc(g.name)}</h3>${g.shared ? '' : `<button class="btn tiny" data-act="del" data-k="goal/${esc(g.id)}" aria-label="Delete ${esc(g.name)}">×</button>`}</div>${dn ? '<p class="dim" style="margin-top:10px">Summit reached.</p>' : ''}${g.target ? `<p class="num" style="margin-top:16px">${cash(s)} <span class="dim">of ${cash(g.target)}</span></p><div class="prog"><i style="width:${Math.min(100, s / g.target * 100)}%"></i></div><form class="row" style="margin-top:14px;flex-wrap:nowrap" data-form="save" data-id="${esc(g.id)}"><input name="amt" inputmode="decimal" placeholder="Add an amount" aria-label="Amount saved"><button class="btn">Add</button></form><p class="dim sm" style="margin-top:8px">Use a minus sign if you took money out.</p>` : ''}</section>`; }).join('') || '<p class="empty">No goals yet.</p>'}</div>`;
+  }
+
+  /* ---------- drawing ---------- */
+  const VIEWS = { today: todayView, plan: planView, school: schoolView, train: trainView, habits: habitsView, goals: goalsView };
+  let waiting = false;
+  function render(force) {
+    const f = document.activeElement, typing = f && view.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName) && f.id !== 'omni' && f.type !== 'range';
+    if (typing && !force) { waiting = true; return; } waiting = false;
+    const keepOmni = f && f.id === 'omni', sel = keepOmni ? [f.selectionStart, f.selectionEnd] : null, mark = f && view.contains(f) && f.dataset.act ? ['act', 'id', 'k', 'v', 'day'].filter(n => f.dataset[n]).map(n => `[data-${n}="${CSS.escape(f.dataset[n])}"]`).join('') : null;
+    if (!PrivateData.hasKey() && !A.get('cfg/name') && !A.list('event/').length) view.innerHTML = `<section class="hero"><h1>Ascent</h1><div class="panel connect"><h2>Connect this device</h2>${keyForm()}</div></section>`;
+    else view.innerHTML = VIEWS[tab]();
+    document.body.classList.toggle('deep', tab !== 'today' && tab !== 'train'); document.body.classList.toggle('train', tab === 'train');
+    $('#nav').innerHTML = TABS.map(([id, l]) => `<button data-act="go" data-v="${id}" ${id === tab ? 'aria-current="page"' : ''}>${svg(id)}${l}</button>`).join('') + `<button class="set" data-act="settings">${svg('settings')}Settings</button>`;
+    if (keepOmni) { const o = $('#omni'); if (o) { o.focus({ preventScroll: true }); o.setSelectionRange(...sel); } } else if (mark) { const e = view.querySelector(mark); if (e) e.focus({ preventScroll: true }); }
+    if (tab === 'today') guess(); if (tab === 'train') RunMap.mount($('#map'), DB.map, runs(), pickRun);
+  }
+  const go = (t) => { tab = t; pickRun = null; pickDay = null; history.replaceState(null, '', '#' + t); render(true); scrollTo(0, 0); };
+  view.addEventListener('focusout', () => setTimeout(() => { if (waiting) render(); }, 60));
+  const keyForm = () => `<form data-form="key"><label>Paste your key or setup link. You do this once per device.<input name="key" type="password" autocomplete="off" required></label><button class="btn main">Connect</button><p class="sm" id="keymsg" role="status"></p></form>`;
+
+  /* ---------- adding things ---------- */
+  const ctx = () => ({ classes: DB.school.classes, alias: hub.alias });
+  const REP = (r) => r.length === 7 ? 'every day' : r.join() === '1,2,3,4,5' ? 'weekdays' : 'every ' + r.map(i => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]).join(', ');
+  function describe(r) {
+    if (r.type === 'run') return ['Run', [r.mi ? r.mi + ' mi' : null, r.sec ? clock(r.sec) : null, r.sec && r.mi ? clock(r.sec / r.mi) + ' /mi' : null, r.date !== today() ? ago(r.date) : null, r.note].filter(Boolean).join(' · ')];
+    if (r.type === 'reps') return ['Workout notes', r.note]; if (r.type === 'lift') return [r.name, `${r.sets} x ${r.reps}${r.wt ? ' at ' + r.wt + ' lb' : ''}`]; if (r.type === 'save') return ['Saved', cash(r.amt)];
+    return [r.title, [r.cls, r.rep ? REP(r.rep) : r.date ? ago(r.date) : r.type === 'task' ? 'no day' : null, ft(r.time), r.dur ? r.dur + ' min' : null].filter(Boolean).join(' · ')];
+  }
+  function guess() { const g = $('#guess'); if (g) g.innerHTML = draft.trim().length < 3 ? '' : Parse.all(draft, ctx()).map(r => { const [a, b] = describe(r); return `<div><b>${esc(a)}</b><span class="dim">${esc(b)}</span></div>`; }).join(''); }
+  const iso = (date, time) => date ? new Date(date + 'T' + (time || '23:59') + ':00').toISOString() : null;
+  function commit(list) {
+    const undoA = {}, undoH = [], put = {}, hops = []; let to = null;
+    for (const r of list) {
+      const id = uid(); let k = null, v = null;
+      if (r.type === 'task') { const t = { id, title: r.title, cls: r.cls, due: iso(r.date, r.time), kind: r.kind, created: new Date().toISOString() }; if (r.dur) t.dur = r.dur; if (hub.dismissed[K(t)]) hops.push({ op: 'undis', k: K(t) }); hops.push({ op: 'add', t }); undoH.push({ op: 'del', id }); }
+      else if (r.type === 'event') { k = 'event/' + id; v = { title: r.title, date: r.date || today(), time: r.time, dur: r.dur, rep: r.rep }; }
+      else if (r.type === 'run') { k = 'run/' + id; v = { date: r.date, mi: r.mi, sec: r.sec, note: r.note || '' }; }
+      else if (r.type === 'lift') { k = 'lift/' + id; v = { date: r.date, name: r.name, sets: r.sets, reps: r.reps, wt: r.wt }; }
+      else if (r.type === 'reps') { const t = runs().find(x => x.date === today()); if (t) { k = 'run/' + t.id; const old = A.get(k); v = Object.assign({}, old, { note: [old.note, r.note].filter(Boolean).join('. ') }); undoA[k] = old; } else { k = 'run/' + id; v = { date: today(), mi: null, sec: null, note: r.note }; } }
+      else if (r.type === 'save') { const g = goals().find(x => x.target); if (!g) continue; k = 'save/' + g.id + '/' + id; v = { amt: r.amt, date: today() }; }
+      if (k) { put[k] = v; if (!(k in undoA)) undoA[k] = null; }
+      to = to || r.date || today();
+    }
+    if (hops.length) hub.edit(...hops); if (Object.keys(put).length) A.put(put);
+    toast('Added ' + (list.length === 1 ? describe(list[0])[0] : plural(list.length, 'thing')), () => { if (undoH.length) hub.edit(...undoH); if (Object.keys(undoA).length) A.put(undoA); });
+    return to;
+  }
+  function fly(text, day, from) {
+    const target = view.querySelector(`.strip [data-day="${day}"]`); if (!target || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const b = target.getBoundingClientRect(); if (b.top > innerHeight || b.left > innerWidth) return;
+    const e = document.createElement('div'); e.className = 'fly'; e.textContent = text; document.body.append(e); const x0 = from.left + 20, y0 = from.top + 8, x1 = b.left + 8, y1 = b.top + 14;
+    e.style.left = x0 + 'px'; e.style.top = y0 + 'px';
+    e.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${(x1 - x0) * .45}px,${(y1 - y0) * .3 - 30}px) scale(.95)`, opacity: 1, offset: .45 }, { transform: `translate(${x1 - x0}px,${y1 - y0}px) scale(.35)`, opacity: .2 }], { duration: 1050, easing: 'cubic-bezier(.4,0,.2,1)' }).onfinish = () => e.remove();
+  }
+  let tt; function toast(t, undo) { const b = $('#toast'); b.innerHTML = `<span>${esc(t)}</span>${undo ? '<button>Undo</button>' : ''}`; b.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => b.classList.remove('on'), 6000); if (undo) b.querySelector('button').onclick = () => { undo(); b.classList.remove('on'); }; }
+
+  /* ---------- sheets ---------- */
+  const sheet = $('#sheet'); let onSave = null;
+  function openSheet(html, save) { sheet.innerHTML = html; onSave = save || null; if (!sheet.open) sheet.showModal(); }
+  const F = (l, n, v, a) => `<label>${l}<input name="${n}" value="${esc(v == null ? '' : v)}" ${a || ''}></label>`;
+  const foot = (del) => `<div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="close">Cancel</button>${del ? `<button type="button" class="btn danger" style="margin-left:auto" data-act="sheet-del">Delete</button>` : ''}</div>`;
+  let onDel = null;
+  function taskSheet(id) {
+    const t = hub.tasks.find(x => x.id === id); if (!t) return; const [d, tm] = due(t.due); onDel = () => { hub.edit({ op: 'del', id }); toast('Deleted', () => hub.edit({ op: 'add', t })); };
+    openSheet(`<form data-form="sheet"><h2>Edit task</h2>${F('Name', 'title', t.title, 'required')}<label>Class<select name="cls"><option value="">Personal</option>${DB.school.classes.map(c => `<option${c.name === t.cls ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label><div class="two">${F('Day', 'date', d, 'type="date"')}${F('Time', 'time', tm, 'type="time"')}</div>${foot(1)}</form>`, (f) => {
+      const next = { id, title: f.title, cls: f.cls || null, due: iso(f.date, f.time) }, o = [{ op: 'upd', t: next }]; if (hub.dismissed[K(t)]) { o.push({ op: 'undis', k: K(t) }, { op: 'dis', k: K(next), v: Object.assign({}, hub.dismissed[K(t)], { cls: next.cls, title: next.title }) }); }
+      if (f.cls && f.cls !== t.cls) { const w = f.title.toLowerCase().split(/\W+/).filter(x => x.length > 3)[0]; if (w && !/^(read|study|finish|homework|test|quiz|essay|project|worksheet)$/.test(w)) o.push({ op: 'alias', w, cls: f.cls }); } hub.edit(...o);
+    });
+  }
+  function eventSheet(id, date) {
+    const e = id ? A.get('event/' + id) : { title: '', date, time: '', dur: '' }; if (!e) return; const k = 'event/' + (id || uid());
+    onDel = () => { A.put({ [k]: null }); toast('Deleted', () => A.put({ [k]: e })); };
+    openSheet(`<form data-form="sheet"><h2>${id ? 'Edit' : 'Add to ' + ago(date)}</h2>${id ? '' : `<label>What<input name="title" required autocomplete="off" placeholder="chem test at 9am, practice at 3:30"></label><p class="dim sm">Type it like you would on Today.</p>`}${id ? F('Name', 'title', e.title, 'required') + `<div class="two">${F(e.rep ? 'Starts' : 'Day', 'date', e.date, 'type="date" required')}${F('Time', 'time', e.time, 'type="time"')}</div>${F('Minutes', 'dur', e.dur, 'inputmode="numeric"')}` : ''}${e.rep ? `<p class="dim sm">Repeats ${REP(e.rep)}. <button type="button" class="btn tiny" data-act="skip" data-id="${id}" data-date="${date}">Skip just ${fd(date, { month: 'short', day: 'numeric' })}</button></p>` : ''}${foot(id)}</form>`, (f) => {
+      if (id) A.put({ [k]: Object.assign({}, e, { title: f.title, date: f.date, time: f.time || null, dur: +f.dur || null }) });
+      else commit(Parse.all(f.title, ctx()).map(r => ('title' in r && !r.rep ? Object.assign(r, { date }) : r)));
+    });
+  }
+  function runSheet(id) {
+    const r = id ? A.get('run/' + id) : { date: today(), mi: '', sec: null, note: '' }; if (!r) return; const k = 'run/' + (id || uid()); onDel = () => { A.put({ [k]: null }); pickRun = null; toast('Deleted', () => A.put({ [k]: r })); };
+    openSheet(`<form data-form="sheet"><h2>${id ? 'Edit run' : 'Log a run'}</h2>${F('Day', 'date', r.date, 'type="date" required')}<div class="two">${F('Miles', 'mi', r.mi, 'inputmode="decimal"')}${F('Time', 'time', r.sec ? clock(r.sec) : '', 'placeholder="38:20" pattern="\\d{1,3}(:\\d{2}){1,2}" title="Like 38:20 or 1:20:04"')}</div><label>Notes<textarea name="note" rows="3" placeholder="6 x 400, legs felt heavy">${esc(r.note)}</textarea></label>${foot(id)}</form>`, (f) => A.put({ [k]: Object.assign({}, r, { date: f.date, mi: parseFloat(f.mi) || null, sec: f.time ? Parse.secs(f.time) : null, note: f.note.trim() }) }));
+  }
+  function settings() {
+    const on = PrivateData.hasKey(), d = cfg('day'), S = DB.school;
+    openSheet(`<div class="stack"><h2>Settings</h2>${on ? `<p>${DB.state === 'err' ? esc(PrivateData.explain(DB.error)) : 'Connected. Everything personal stays in your private repo.'}</p><p class="dim sm">School data last refreshed ${S.generated ? new Date(S.generated).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}.</p><div class="row"><button class="btn" data-act="pull">Sync now</button><button class="btn" data-act="link">Copy setup link</button><button class="btn danger" data-act="off">Disconnect</button></div><p class="dim sm">The setup link connects your other devices. It contains your key, so only send it to yourself.</p>` : keyForm()}
+      <form data-form="prefs" class="stack">${F('Your name', 'name', cfg('name'))}<label>What school day is today?<select name="day"><option value="">Not set</option>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${d && d.date === today() && d.n === n ? ' selected' : ''}>Day ${n}</option>`).join('')}</select></label><p class="dim sm">${d ? `Last set: Day ${d.n} on ${fd(d.date)}. ` : ''}Set it once and the next few school days are worked out. Reset it after a snow day or break.</p><label>Sky<select name="sky">${[['', 'Real time and weather'], ['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night'], ['storm', 'Rain'], ['snow', 'Snow']].map(x => `<option value="${x[0]}"${(localStorage.getItem('asc.sky') || '') === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></label><div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="close">Close</button></div></form></div>`);
+  }
+
+  /* ---------- GPX files ---------- */
+  function readGpx(text) {
+    const x = new DOMParser().parseFromString(text, 'application/xml'); let d = 0, mile = 0, last = null; const pts = [], splits = [];
+    const R = (a) => a * Math.PI / 180, dist = (a, b) => { const h = Math.sin(R(b[0] - a[0]) / 2) ** 2 + Math.cos(R(a[0])) * Math.cos(R(b[0])) * Math.sin(R(b[1] - a[1]) / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(h)); };
+    [...x.getElementsByTagNameNS('*', 'trkpt')].forEach(p => { const t = p.getElementsByTagNameNS('*', 'time')[0], q = [+p.getAttribute('lat'), +p.getAttribute('lon'), t ? Date.parse(t.textContent) : null]; if (!isFinite(q[0]) || !isFinite(q[1])) return; if (last) { d += dist(last, q); while (q[2] && d / 1609.34 >= splits.length + 1) { splits.push(Math.round((q[2] - (mile || pts[0][2])) / 1000)); mile = q[2]; } } last = q; pts.push(q); });
+    if (pts.length < 2) return null; const n = Math.max(1, Math.ceil(pts.length / 300)), rt = pts.filter((_, i) => i % n === 0 || i === pts.length - 1).map(q => [+q[0].toFixed(5), +q[1].toFixed(5)]), a = pts[0][2], b = last[2];
+    return { date: ymd(a ? new Date(a) : new Date()), mi: Math.round(d / 16.0934) / 100, sec: a && b ? Math.round((b - a) / 1000) : null, note: '', rt, splits, start: a };
+  }
+  $('#gpx').addEventListener('change', async (e) => {
+    const put = {}; let bad = 0, first = null; const have = runs();
+    for (const f of [...e.target.files]) { let r = null; try { r = readGpx(await f.text()); } catch (x) {} if (!r) { bad++; continue; } if (have.some(h => h.start && h.start === r.start)) continue; const twin = have.find(h => !h.rt && h.date === r.date && h.mi && Math.abs(h.mi - r.mi) < .35), id = twin ? twin.id : uid(); if (twin) r.note = twin.note; put['run/' + id] = r; first = first || id; }
+    e.target.value = ''; const n = Object.keys(put).length; if (n) { pickRun = first; A.put(put); } toast(n ? plural(n, 'run') + ' imported' : bad ? 'No GPS route found in that file' : 'Already imported');
+  });
+
+  /* ---------- clicks ---------- */
+  const study = (b) => ({ type: 'event', title: 'Study: ' + b.t, date: studyDay(b.s), time: '19:00', dur: 45, rep: null });
+  const ACT = {
+    go: (b) => go(b.v), sub: (b) => { sub[b.n] = b.v; render(true); }, settings, close: () => sheet.close(),
+    day: (b) => { cursor = b.day; sub.plan = 'week'; go('plan'); }, move: (b) => { const n = +b.n; if (!n) cursor = today(); else if (sub.plan === 'week') cursor = add(cursor, 7 * n); else { const c = at(cursor); cursor = ymd(new Date(c.getFullYear(), c.getMonth() + n, 1)); } render(true); },
+    tick(b) { const k = b.k, was = hub.dismissed[k]; if (was) { hub.edit({ op: 'undis', k }); toast('Brought back', () => hub.edit({ op: 'dis', k, v: was })); return; } const i = k.indexOf('|'), cls = k.slice(0, i); hub.edit({ op: 'dis', k, v: { at: new Date().toISOString(), note: null, cls: cls === 'Personal' ? null : cls, title: k.slice(i + 1) } }); toast('Done', () => hub.edit({ op: 'undis', k })); },
+    'edit-task': (b) => taskSheet(b.id), 'edit-event': (b) => eventSheet(b.id, b.date), new: (b) => eventSheet(null, b.day), 'edit-run': (b) => runSheet(b.id), 'new-run': () => runSheet(null),
+    'sheet-del': () => { sheet.close(); onDel && onDel(); }, skip: (b) => { const k = 'event/' + b.id, e = A.get(k); A.put({ [k]: Object.assign({}, e, { skip: (e.skip || []).concat(b.date) }) }); sheet.close(); toast('Skipped', () => A.put({ [k]: e })); },
+    study: (b) => commit([study(b)]), hide: (b) => A.put({ ['hide/' + b.id]: true }), run: (b) => { const same = pickRun === b.id; if (tab !== 'train') { go('train'); } pickRun = same ? null : b.id; render(true); scrollTo({ top: 0, behavior: 'smooth' }); }, import: () => $('#gpx').click(),
+    del: (b) => { const v = A.get(b.k); A.put({ [b.k]: null }); toast('Deleted', () => A.put({ [b.k]: v })); },
+    ans: (b) => { const k = b.day + '/' + b.id; D.put({ [k]: D.get(k) === b.v ? null : b.v }); },
+    ansall: (b) => { const v = hres(b.day, ch().group.id) === 'kept' ? null : 'kept'; D.put(Object.fromEntries(ch().group.items.map(f => [b.day + '/' + f[0], v]))); },
+    food: (b) => { const k = b.day + '/' + b.id, o = { [k]: D.get(k) === 'slip' ? 'kept' : 'slip' }; ch().group.items.forEach(f => { if (f[0] !== b.id && !hv(b.day, f[0])) o[b.day + '/' + f[0]] = 'kept'; }); D.put(o); },
+    hday: (b) => { pickDay = b.day; render(true); },
+    goal: (b) => { const g = goals().find(x => x.id === b.id), on = !gdone(g); if (g.shared) D.put({ ['goal/' + g.id]: on }); else A.put({ ['goal/' + g.id]: Object.assign({}, A.get('goal/' + g.id), { done: on }) }); if (on) party(g); },
+    'new-goal': () => openSheet(`<form data-form="sheet"><h2>Add a goal</h2>${F('Goal', 'name', '', 'required')}${F('Dollar target, if it is a savings goal', 'target', '', 'inputmode="decimal"')}${foot()}</form>`, (f) => A.put({ ['goal/' + uid()]: { name: f.name, target: parseFloat(f.target.replace(/[$,]/g, '')) || null } })),
+    prs: () => { const p = cfg('prs', []); openSheet(`<form data-form="sheet"><h2>PRs</h2>${p.map((x, i) => F(x.name, 'p' + i, clock(x.sec), 'pattern="\\d{1,3}(:\\d{2}){1,2}" required')).join('')}${foot()}</form>`, (f) => A.put({ 'cfg/prs': p.map((x, i) => Object.assign({}, x, { sec: Parse.secs(f['p' + i]) })) })); },
+    pull: async () => { await DB.sync(); settings(); }, link: async () => { try { await navigator.clipboard.writeText(PrivateData.setupLink()); toast('Copied. Only send it to yourself.'); } catch (e) { toast('Your browser blocked copying'); } },
+    off: () => { if (!confirm('Disconnect this device? This also signs out Study Hub and Dry January here, and clears Ascent\'s saved copy.')) return; PrivateData.disconnect(); DB.wipeLocal(); location.reload(); },
+    mic(b, el) { const r = new webkitSpeechRecognition(); r.lang = 'en-US'; r.interimResults = true; el.classList.add('live'); r.onresult = (e) => { draft = [...e.results].map(x => x[0].transcript).join(''); const o = $('#omni'); if (o) o.value = draft; guess(); }; r.onerror = () => toast('I could not hear that'); r.onend = () => { const m = $('.mic'); if (m) m.classList.remove('live'); }; r.start(); }
+  };
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act](b.dataset, b); else if (e.target === sheet) sheet.close(); });
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'omni') { draft = e.target.value; guess(); }
+    const w = e.target.dataset.what; if (w) { what[w] = w === 'cls' ? e.target.value : +e.target.value; if (w === 'cls') { e.target.blur(); render(true); } else { const t = document.createElement('div'); t.innerHTML = whatIf(); ['wv', 'wt', 'wr'].forEach(i => { $('#' + i).innerHTML = $('#' + i, t).innerHTML; }); } }
+  });
+  document.addEventListener('change', (e) => { if ('journal' in e.target.dataset) { A.put({ ['journal/' + today()]: e.target.value.trim() || null }); toast('Saved'); } });
+  document.addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.target, kind = f.dataset.form, v = Object.fromEntries(new FormData(f));
+    if (kind === 'omni') { const l = Parse.all(draft, ctx()); if (!l.length) return; const box = f.getBoundingClientRect(); draft = ''; $('#omni').value = ''; const to = commit(l); fly(describe(l[0])[0], to, box); }
+    if (kind === 'sheet') { sheet.close(); onSave && onSave(v); }
+    if (kind === 'save') { const n = parseFloat(v.amt.replace(/[$,\s]/g, '')); if (!n) return; const k = 'save/' + f.dataset.id + '/' + uid(), g = goals().find(x => x.id === f.dataset.id); document.activeElement.blur(); A.put({ [k]: { amt: n, date: today() } }); toast((n > 0 ? 'Added ' : 'Took out ') + cash(Math.abs(n)), () => A.put({ [k]: null })); if (!gdone(g) && saved(g) >= g.target) ACT.goal({ id: g.id }); }
+    if (kind === 'prefs') { const o = {}; if ((v.name || '').trim() !== (cfg('name') || '')) o['cfg/name'] = v.name.trim(); if (v.day) o['cfg/day'] = { date: today(), n: +v.day }; if (Object.keys(o).length) A.put(o); localStorage.setItem('asc.sky', v.sky); paint(); sheet.close(); toast('Saved'); }
+    if (kind === 'key') { const m = $('#keymsg'); m.textContent = 'Checking'; try { await PrivateData.connect(v.key); m.textContent = 'Connected. Loading your data.'; await DB.sync(); if (sheet.open) sheet.close(); render(true); } catch (x) { m.textContent = PrivateData.explain(x); } }
+  });
+
+  /* ---------- celebration ---------- */
+  function party(g) {
+    $('#party-t').textContent = g.win || 'Summit reached'; $('#party-p').textContent = g.text || g.name + ' is done. Enjoy the view.'; $('#party').hidden = false; $('#party-x').focus();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const c = $('#confetti'), x = c.getContext('2d'), W = c.width = innerWidth, H = c.height = innerHeight, col = ['#ffb27a', '#ff7a59', '#f7f5f2', '#8a7bd8', '#7fe0b0'];
+    const P = [...Array(180)].map((_, i) => { const l = i % 2, a = (l ? -1.05 : -2.09) + (Math.random() - .5) * .8, v = H * (.9 + Math.random() * .75); return { x: l ? 0 : W, y: H * .9, vx: Math.cos(a) * v * .7, vy: Math.sin(a) * v, r: Math.random() * 6, s: (Math.random() - .5) * 12, w: 6 + Math.random() * 7, c: col[i % 5] }; }); let t0 = performance.now(), t1 = t0;
+    (function f(t) { const d = Math.max(0, Math.min(.04, (t - t0) / 1000)); t0 = t; x.clearRect(0, 0, W, H); if ($('#party').hidden || t - t1 > 8000) return; for (const p of P) { p.vy += H * 1.1 * d; p.vx *= 1 - .9 * d; p.vy *= 1 - .5 * d; p.x += p.vx * d; p.y += p.vy * d; p.r += p.s * d; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.scale(1, Math.cos(p.r * 1.7)); x.fillStyle = p.c; x.fillRect(-p.w / 2, -p.w * .7, p.w, p.w * 1.4); x.restore(); } requestAnimationFrame(f); })(t0);
+  }
+  const endParty = () => { $('#party').hidden = true; }; $('#party').addEventListener('click', (e) => { if (e.target.id === 'party' || e.target.id === 'party-x') endParty(); }); document.addEventListener('keydown', (e) => { if (e.key === 'Escape') endParty(); });
+
+  /* ---------- the sky: your clock, Indianapolis weather ---------- */
+  const sky = { temp: null, code: null, up: 7.6, down: 17.5, at: 0 };
+  try { Object.assign(sky, JSON.parse(localStorage.getItem('asc.wx')) || {}); } catch (e) {}
+  if (Date.now() - sky.at > 6 * 36e5) { sky.temp = sky.code = null; }
+  async function weather() {
+    if (Date.now() - sky.at < 15 * 6e4) return;
+    try { const j = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=39.77&longitude=-86.16&current=temperature_2m,weather_code&daily=sunrise,sunset&temperature_unit=fahrenheit&timezone=America%2FIndiana%2FIndianapolis&forecast_days=1')).json(), h = (s) => +s.slice(11, 13) + s.slice(14, 16) / 60; Object.assign(sky, { temp: j.current.temperature_2m, code: j.current.weather_code, up: h(j.daily.sunrise[0]), down: h(j.daily.sunset[0]), at: Date.now() }); localStorage.setItem('asc.wx', JSON.stringify(sky)); paint(); if (tab === 'today') render(); } catch (e) {}
+  }
+  function scene() {
+    const force = localStorage.getItem('asc.sky'); if (force) return { art: force, fall: force === 'snow' ? 'snow' : force === 'storm' ? 'rain' : null };
+    const d = new Date(), h = d.getHours() + d.getMinutes() / 60, c = sky.code, snow = c != null && ((c >= 71 && c <= 77) || c === 85 || c === 86), rain = c != null && ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95);
+    const part = h > sky.up - .8 && h < sky.up + 1.1 ? 'dawn' : h > sky.down - 1.2 && h < sky.down + .7 ? 'dusk' : h >= sky.up && h <= sky.down ? 'day' : 'night';
+    if (snow) return { art: part === 'night' ? 'snow' : 'storm', fall: 'snow' }; if (rain) return { art: 'storm', fall: 'rain' }; return { art: part, fall: null };
+  }
+  let shown = '', layer = 0, fall = null, fxOn = false;
+  function paint() {
+    const s = scene(), src = `art-${innerWidth / innerHeight < .8 ? 'p' : 'a'}-${s.art}.jpg`; fall = s.fall; fx(); if (src === shown) return; shown = src;
+    const im = new Image(); im.onload = () => { if (shown !== src) return; const L = document.querySelectorAll('.scene'); layer = 1 - layer; L[layer].style.backgroundImage = `url(${src})`; L[layer].classList.add('on'); L[1 - layer].classList.remove('on'); }; im.src = src;
+  }
+  function fx() {
+    if (fxOn || !fall || matchMedia('(prefers-reduced-motion: reduce)').matches) return; fxOn = true; const c = $('#fx'), x = c.getContext('2d'); let W, H, t0 = performance.now();
+    const P = [...Array(110)].map(() => ({ x: Math.random(), y: Math.random(), z: .35 + Math.random() * .65, p: Math.random() * 6 }));
+    (function f(t) { if (!fall) { x.clearRect(0, 0, c.width, c.height); fxOn = false; return; } requestAnimationFrame(f); if (document.hidden) { t0 = t; return; } if (W !== innerWidth || H !== innerHeight) { W = c.width = innerWidth; H = c.height = innerHeight; } const d = Math.max(0, Math.min(.05, (t - t0) / 1000)); t0 = t; x.clearRect(0, 0, W, H); const rain = fall === 'rain'; x.strokeStyle = 'rgba(200,215,240,.26)'; x.fillStyle = '#fff'; x.lineWidth = 1;
+      for (const p of P) { p.y += d * p.z * (rain ? 1.5 : .075); if (!rain) p.x += Math.sin(t / 1900 + p.p) * d * .012; if (p.y > 1.03) { p.y = -.03; p.x = Math.random(); } if (rain) { x.beginPath(); x.moveTo(p.x * W, p.y * H); x.lineTo(p.x * W - 3, p.y * H + 15 * p.z); x.stroke(); } else { x.globalAlpha = p.z * .65; x.beginPath(); x.arc(p.x * W, p.y * H, p.z * 2.3, 0, 7); x.fill(); x.globalAlpha = 1; } } })(t0);
+  }
+
+  /* ---------- start ---------- */
+  DB.on((why) => { if (why === 'state') document.querySelectorAll('.sync').forEach(b => { b.outerHTML = syncBtn(); }); else render(); });
+  let shownDay = today(), rz; const wake = () => { if (document.hidden) return; if (shownDay !== today()) { shownDay = today(); cursor = shownDay; render(true); } paint(); weather(); DB.sync(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) DB.sync(); else wake(); }); addEventListener('focus', wake); addEventListener('online', wake); setInterval(wake, 120000);
+  addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { paint(); RunMap.resize(); }, 120); }); sheet.addEventListener('close', () => { if (waiting) render(true); });
+  const h0 = location.hash.slice(1); if (VIEWS[h0]) tab = h0;
+  render(true); wake(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

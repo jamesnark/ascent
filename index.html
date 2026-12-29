@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ascent</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://api.open-meteo.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ascent">
+<meta name="theme-color" content="#0b1024">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg" aria-hidden="true"><div class="scene"></div><div class="scene"></div><div class="mist"></div><div class="ground"></div><canvas id="fx"></canvas><div class="shade"></div></div>
+<nav id="nav" aria-label="Sections"></nav>
+<main id="view"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="sheet"></dialog>
+<div id="party" hidden><canvas id="confetti"></canvas><div class="party-card" role="alertdialog" aria-labelledby="party-t"><h2 id="party-t"></h2><p id="party-p"></p><button class="btn main" id="party-x">Keep climbing</button></div></div>
+<input type="file" id="gpx" accept=".gpx,application/gpx+xml" multiple hidden>
+<script src="store.js"></script>
+<script src="data.js"></script>
+<script src="parse.js"></script>
+<script src="map.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
