@@ -62,7 +62,13 @@
     throw fail('server');
   }
 
+  // every text file in a folder, and a way to clear old ones
+  async function folder(path) { const r = await call('/contents/' + path); if (r.status === 404) return []; if (!r.ok) throw fail('server'); const j = await r.json(); return Array.isArray(j) ? j.filter(f => f.type === 'file').map(f => ({ name: f.name, sha: f.sha })) : []; }
+  async function text(path) { const r = await call('/contents/' + path); if (!r.ok) throw fail('server'); return dec((await r.json()).content); }
+  async function remove(path, sha) { await call('/contents/' + path, { method: 'DELETE', body: JSON.stringify({ message: 'Ascent inbox cleanup', sha }) }); }
+
   window.PrivateData = {
+    folder, text, remove, key: get,
     hasKey: () => !!get(),
     async connect(key) {
       key = String(key).trim().replace(/^.*#key=/, '');

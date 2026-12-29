@@ -5,6 +5,7 @@
    - study-hub/state.json      Tasks and cleared items, shared with Study Hub.
    - study-hub/data.json       Classroom and PowerSchool, read only.
    - ascent/map.json           Street map for the Train tab, read only.
+   - ascent/inbox/             Workout times and distance from the iPhone shortcut (see inbox.js).
    - ascent/ai.json            Claude key and monthly cap for the text box, Groq key and custom words for the mic. */
 const DB = (() => {
   'use strict';
@@ -20,7 +21,7 @@ const DB = (() => {
   function Doc(file, cache, message) {
     let V = load(cache, {});
     return {
-      get: (k) => (V[k] ? V[k][0] : null),
+      get: (k) => (V[k] ? V[k][0] : null), has: (k) => k in V,
       list: (prefix) => Object.keys(V).filter(k => k.startsWith(prefix) && V[k][0] !== null).map(k => Object.assign({ id: k.slice(prefix.length) }, V[k][0])),
       put(changes) {
         for (const k in changes) V[k] = [changes[k], Math.max(Date.now(), V[k] ? V[k][1] + 1 : 0)];
@@ -68,6 +69,14 @@ const DB = (() => {
   let ai = load('asc.ai', { key: null, cap: 5 }), aiAt = 0;
   const setAi = (v) => { ai = { key: (v && v.key) || null, cap: v && v.cap > 0 ? v.cap : 5, groq: (v && v.groq) || null, words: (v && v.words) || '' }; aiAt = Date.now(); keep('asc.ai', ai); };
 
+  /* runs from the iPhone shortcut. Files are kept a week so a late watch sync can still complete a run. */
+  let box = load('asc.box', {}), boxInfo = null;
+  async function inbox() {
+    const files = await PrivateData.folder('ascent/inbox'), next = {}; let fresh = false;
+    for (const f of files) { if (box[f.name] == null) { box[f.name] = await PrivateData.text('ascent/inbox/' + f.name); fresh = true; } next[f.name] = box[f.name]; }
+    box = next; keep('asc.box', box); if (!fresh) return false; const c = Inbox.changes(Object.values(box), A); boxInfo = c.info; if (Object.keys(c.put).length) A.put(c.put);
+    for (const f of files) { const p = Inbox.parse(box[f.name]); if (p && Date.now() - p.at > 7 * 864e5) await PrivateData.remove('ascent/inbox/' + f.name, f.sha); } return Object.keys(c.put).length > 0;
+  }
   let timer = null, running = null, again = false;
   function queue(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }
   function sync() {
@@ -79,7 +88,7 @@ const DB = (() => {
       const step = async (f) => { try { if (await f()) changed = true; } catch (e) { err = err || e; } };
       await Promise.all([
         step(async () => { if (Date.now() - aiAt < 36e5) return false; const was = JSON.stringify(ai), r = await PrivateData.read('ascent/ai.json'); setAi(r.data); return JSON.stringify(ai) !== was; }),
-        step(() => A.sync()), step(() => D.sync()), step(() => hub.sync()),
+        step(async () => { const c = await A.sync(); return (await inbox()) || c; }), step(() => D.sync()), step(() => hub.sync()),
         step(async () => { const r = await PrivateData.read('study-hub/data.json'); if (!r.data || r.data.generated === school.generated) return false; school = r.data; keep('asc.school', school); return true; }),
         step(async () => { if (map && Date.now() - mapAt < 6048e5) return false; const r = await PrivateData.read('ascent/map.json'); if (!r.data) return false; map = r.data; mapAt = Date.now(); keep('asc.map', map); keep('asc.mapAt', mapAt); return true; })
       ]);
@@ -90,7 +99,7 @@ const DB = (() => {
     return running;
   }
   return {
-    A, D, hub, sync, on: (f) => listeners.push(f), apply, newest,
+    A, D, hub, sync, get inbox() { return boxInfo; }, on: (f) => listeners.push(f), apply, newest,
     get ai() { return ai; }, async saveAi(change) { setAi(await PrivateData.update('ascent/ai.json', (r) => Object.assign({ key: null, cap: 5 }, r, change), 'Ascent text box settings')); emit('data'); },
     get school() { return school; }, get map() { return map; }, get state() { return state; }, get error() { return error; },
     wipeLocal() { Object.keys(localStorage).filter(k => k.startsWith('asc.')).forEach(k => localStorage.removeItem(k)); }
