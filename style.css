@@ -181,3 +181,5 @@ dialog.runpage{width:min(700px,calc(100vw - 24px))} dialog.runpage h3{margin-bot
 .reps .num{white-space:nowrap;padding-left:10px} .reps td:last-child{text-align:right} .reps small.onoff{display:block;color:var(--dim)}
 .logseg{margin-bottom:10px} .logseg button:disabled{opacity:.4;cursor:default}
 @media (max-width:760px){.logseg{max-width:100%;overflow-x:auto} .logseg button{padding:8px 11px}}
+.logmap .mapwrap{margin-top:0}
+@media (max-width:760px){.logmap .mapwrap,.logmap .mapwrap.flat{height:300px}}

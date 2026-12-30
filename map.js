@@ -1,7 +1,7 @@
 /* The Train map: real streets drawn in perspective at the foot of the ridge, with runs as glowing lines. */
 const RunMap = (() => {
   'use strict';
-  let cv, x, W, H, cam = null, from = null, to = null, t0 = 0, raf = 0, M = null, runs = [], sel = null;
+  let cv, x, W, H, cam = null, from = null, to = null, t0 = 0, raf = 0, M = null, runs = [], every = [], sel = null;
   const STYLE = { 1: [.5, 2.4], 2: [.45, 2], 3: [.38, 1.6], 4: [.2, 1], 5: [.13, .8] };
   const toXY = (p) => [(p[1] - M.c[1]) * 111320 * Math.cos(M.c[0] * Math.PI / 180), (p[0] - M.c[0]) * 111000];
   // routes from the Health import are packed as short text (encoded polyline)
@@ -31,10 +31,10 @@ const RunMap = (() => {
   // a long trail only shows the stretch the runs have covered
   const steps = (l, n, f) => { for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.ceil(d / n)); if (!b.j) for (let j = i > 1 ? 1 : 0; j <= k; j++) f([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k], d / k); } };
   function lines(rt) {
-    const L = whole(rt); if (rt._r === runs) return rt._t; rt._r = runs; rt._t = L; let len = 0; L.forEach(l => steps(l, 1e9, (p, d) => { len += d / 2; })); if (len < 5000 || !runs.length) return L;
+    const L = whole(rt); if (rt._r === every) return rt._t; rt._r = every; rt._t = L; let len = 0; L.forEach(l => steps(l, 1e9, (p, d) => { len += d / 2; })); if (len < 5000 || !every.length) return L;
     const cell = (p, a, b) => (Math.round(p[0] / 15) + a) + ',' + (Math.round(p[1] / 15) + b), trail = new Set(), done = new Set(), mark = (S, p) => { for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (a * a + b * b <= 9) S.add(cell(p, a, b)); };
     L.forEach(l => steps(l, 12, p => mark(trail, p)));
-    for (const r of runs) { const on = []; let n = 0; steps(r.xy, 12, (p, d) => { if (trail.has(cell(p, 0, 0))) { on.push(p); n += d; } }); if (n >= (rt.min || 300)) on.forEach(p => mark(done, p)); }
+    for (const r of every) { const on = []; let n = 0; steps(r.xy, 12, (p, d) => { if (trail.has(cell(p, 0, 0))) { on.push(p); n += d; } }); if (n >= (rt.min || 300)) on.forEach(p => mark(done, p)); }
     const out = []; L.forEach(l => { let cur = null; steps(l, 12, p => { if (done.has(cell(p, 0, 0))) { if (!cur) out.push(cur = []); cur.push(p); } else cur = null; }); });
     const T = out.filter(l => l.length > 1); if (T.length) rt._t = T; return rt._t;
   }
@@ -121,7 +121,8 @@ const RunMap = (() => {
     unpack, zoom: (f) => { if (flat && fc) { stop(); zoomAt([W / 2, H / 2], f); } },
     mount(canvas, map, list, picked, view) {
       cv = canvas; x = cv.getContext('2d'); if (!map || !size()) return; M = prep(map); const V = view || {}, was = flat; flat = !!V.flat; onTap = V.tap || null; hot = { route: V.route || null, ids: V.ids || null }; listen(cv);
-      runs = list.filter(r => r.rt && r.rt.length > 1).map(r => ({ id: r.id, xy: unpack(r.rt).map((p, i) => { const q = toXY(p); if (r.bk && r.bk.includes(i)) q.j = true; return q; }) })).filter(r => r.id === picked || Math.hypot(r.xy[0][0], r.xy[0][1]) < 40000);
+      every = list.filter(r => r.rt && r.rt.length > 1).map(r => ({ id: r.id, xy: unpack(r.rt).map((p, i) => { const q = toXY(p); if (r.bk && r.bk.includes(i)) q.j = true; return q; }) })).filter(r => r.id === picked || Math.hypot(r.xy[0][0], r.xy[0][1]) < 40000);
+      runs = V.show ? every.filter(r => V.show.has(r.id)) : every;
       if (flat) {
         sel = runs.some(q => q.id === picked) ? picked : null; stop(); const key = V.focus || '', nx = focus(key), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (!fc || !was) { fc = nx; draw(); } else if (key !== fkey && key) { if (still) { fc = nx; draw(); } else { from = fc; to = nx; t0 = performance.now(); raf = requestAnimationFrame(step); } } else draw();
