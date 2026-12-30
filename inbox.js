@@ -50,7 +50,7 @@ const Inbox = (() => {
     for (let i = 0; i < pings.length; i++) {
       const p = pings[i], q = pings[i + 1]; if (!q || q.at - p.at > 5 * 36e5 || q.at - p.at < 6e4) continue;
       const w = within(all, p.at, q.at, hr); if (!w || w.mi < .1 || w.sec < 60) continue; // after an end, the next start usually has too little running between them
-      if (w.sec / w.mi > 1200) continue; // slower than 20 minutes a mile is not a run
+      if (w.sec / w.mi > 660) continue; // his rule: slower than 11 minutes a mile does not count as a run
       out.push({ id: 'w' + Math.round(p.at / 1000).toString(36), date: local(p.at, p.zone), mi: w.mi, sec: w.sec, start: new Date(p.at).toISOString(), hr: w.hr || null, d: w.d, splits: w.splits, rem: w.rem }); i++;
     }
     return { runs: out, bad: F.some(f => f.bad), got: all.length, pings: pings.length };
