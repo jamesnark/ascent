@@ -35,7 +35,7 @@ const RunMap = (() => {
     if (k === 'place') { const p = M.places.find(q => q.n === v); if (p) { const c = toXY([p.lat, p.lon]); return { x: c[0], y: c[1], z: clampZ(Math.min(W, H * 1.4) / 3400) }; } }
     if (k === 'route') { const rt = (M.routes || []).find(q => q.id === v); if (rt) return boxed(lines(rt).flat(), 90); }
     if (k === 'run') { const r = runs.find(q => q.id === v); if (r) return boxed(r.xy, 80); }
-    return boxed(M.places.map(p => toXY([p.lat, p.lon])).concat([[-3500, -900], [2600, 5200]]), 60);
+    return boxed(M.places.filter(p => !p.far).map(p => toXY([p.lat, p.lon])).concat([[-3500, -900], [2600, 5200]]), 60);
   }
   function drawFlat() {
     x.fillStyle = '#0c1024'; x.fillRect(0, 0, W, H); x.lineCap = x.lineJoin = 'round';
@@ -65,7 +65,7 @@ const RunMap = (() => {
   const gap = (q, l) => { let m = 1e9; for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; if (!a || !b || b.j) continue; const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); m = Math.min(m, Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy)); } return m; };
   function hit(q) {
     if (!M || !onTap) return; const P = flat ? F2 : proj(cam), up = flat ? 0 : 34;
-    for (const p of M.places || []) { const c = P(toXY([p.lat, p.lon])); if (c && Math.abs(q[0] - c[0]) < 46 && Math.abs(q[1] - (c[1] - up)) < 20) return onTap({ place: p.n }); }
+    for (const p of (M.places || []).filter(p => flat || !p.far)) { const c = P(toXY([p.lat, p.lon])); if (c && Math.abs(q[0] - c[0]) < 46 && Math.abs(q[1] - (c[1] - up)) < 20) return onTap({ place: p.n }); }
     let best = null; for (const rt of M.routes || []) for (const l of lines(rt)) { const g = gap(q, l.map(P)); if (g < 13 && (!best || g < best.g)) best = { g, id: rt.id }; }
     if (best) return onTap({ route: best.id });
     if (!flat) return onTap({ open: true });
@@ -100,7 +100,7 @@ const RunMap = (() => {
       x.shadowBlur = 0;
     });
     x.font = '600 14px -apple-system, "Segoe UI", sans-serif'; x.textAlign = 'center';
-    for (const p of M.places || []) { const q = pr(toXY([p.lat, p.lon])); if (!q || q[1] > H - 4 || q[1] < 44) continue; const y = q[1] - 34; x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 1; x.beginPath(); x.moveTo(q[0], y + 6); x.lineTo(q[0], q[1]); x.stroke(); x.shadowColor = '#000'; x.shadowBlur = 6; x.fillStyle = '#fff'; x.fillText(p.n, q[0], y); x.shadowBlur = 0; }
+    for (const p of (M.places || []).filter(p => !p.far)) { const q = pr(toXY([p.lat, p.lon])); if (!q || q[1] > H - 4 || q[1] < 44) continue; const y = q[1] - 34; x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 1; x.beginPath(); x.moveTo(q[0], y + 6); x.lineTo(q[0], q[1]); x.stroke(); x.shadowColor = '#000'; x.shadowBlur = 6; x.fillStyle = '#fff'; x.fillText(p.n, q[0], y); x.shadowBlur = 0; }
   }
   function step(t) {
     const k = Math.min(1, Math.max(0, (t - t0) / (flat ? 500 : 800))), e = 1 - Math.pow(1 - k, 3), o = {};
