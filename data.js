@@ -65,7 +65,7 @@ const DB = (() => {
   };
 
   let school = load('asc.school', { classes: [], assignments: [], powerschool: [], grades: [], trainers: [], generated: null });
-  let map = load('asc.map', null), mapAt = load('asc.mapAt', 0);
+  let map = load('asc.map', null), mapAt = load('asc.mapAt2', 0);
   let ai = load('asc.ai', { key: null, cap: 5 }), aiAt = 0;
   const setAi = (v) => { ai = { key: (v && v.key) || null, cap: v && v.cap > 0 ? v.cap : 5, groq: (v && v.groq) || null, words: (v && v.words) || '' }; aiAt = Date.now(); keep('asc.ai', ai); };
 
@@ -90,7 +90,7 @@ const DB = (() => {
         step(async () => { if (Date.now() - aiAt < 36e5) return false; const was = JSON.stringify(ai), r = await PrivateData.read('ascent/ai.json'); setAi(r.data); return JSON.stringify(ai) !== was; }),
         step(async () => { const c = await A.sync(); return (await inbox()) || c; }), step(() => D.sync()), step(() => hub.sync()),
         step(async () => { const r = await PrivateData.read('study-hub/data.json'); if (!r.data || r.data.generated === school.generated) return false; school = r.data; keep('asc.school', school); return true; }),
-        step(async () => { if (map && Date.now() - mapAt < 6048e5) return false; const r = await PrivateData.read('ascent/map.json'); if (!r.data) return false; map = r.data; mapAt = Date.now(); keep('asc.map', map); keep('asc.mapAt', mapAt); return true; })
+        step(async () => { if (map && Date.now() - mapAt < 6048e5) return false; const r = await PrivateData.read('ascent/map.json'); if (!r.data) return false; map = r.data; mapAt = Date.now(); keep('asc.map', map); keep('asc.mapAt2', mapAt); return true; })
       ]);
       running = null; setState(err ? 'err' : 'ok', err);
       if (changed) emit('data');

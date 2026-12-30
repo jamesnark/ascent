@@ -153,3 +153,13 @@ dialog{border:1px solid var(--faint);border-radius:26px;background:rgba(20,22,44
 .wk{display:flex;align-items:flex-end;gap:3px;height:110px;margin-top:20px} .wk i{flex:1;min-width:1px;border-radius:4px 4px 1px 1px;background:rgba(255,255,255,.14)} .wk i.on{background:var(--ac)} .wk.many{gap:1px} .wk.many i{border-radius:2px 2px 0 0}
 .week1{border-top:1px solid var(--faint)} .week1 summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px;cursor:pointer;list-style:none} .week1 summary::-webkit-details-marker{display:none} .week1 summary small{display:block;font-size:13px} .week1 summary b{font-weight:500} .week1[open]{padding-bottom:8px}
 .off{display:flex;justify-content:space-between;border-top:1px solid var(--faint);padding:10px 4px;font-size:13.5px}
+
+/* overhead map, route chips, run page */
+.mapwrap canvas{cursor:pointer} .mapwrap.flat canvas{-webkit-mask:none;mask:none;border-radius:24px;border:1px solid var(--faint);touch-action:none;cursor:grab} .mapwrap.flat canvas:active{cursor:grabbing}
+.mapwrap.flat .mapinfo{left:16px;top:14px} .mapwrap.flat .mapinfo:not(:empty){background:rgba(16,19,42,.86);border:1px solid var(--faint);border-radius:18px;padding:12px 14px} .mapwrap.flat .credit{right:14px;bottom:8px}
+.zoom{position:absolute;right:14px;top:14px;display:grid;border:1px solid var(--faint);border-radius:14px;overflow:hidden;background:rgba(16,19,42,.9)} .zoom{z-index:1} .zoom button{text-align:center;width:44px;height:44px;font-size:22px;font-weight:300} .zoom button+button{border-top:1px solid var(--faint)}
+.chips{margin:0 0 14px;gap:8px;flex-wrap:wrap} .chip[aria-pressed=true]{background:var(--ac);color:#1d1526}
+.reps small{font-size:12.5px} .reps b{display:inline-block;min-width:22px;font-weight:600;color:var(--ac)} .reps td:nth-child(2),.miles td:last-child{text-align:right} .reps td{padding:8px 0} .reps .rest td{color:var(--dim);font-size:13px;padding:6px 0} .reps .rest td:first-child{padding-left:22px}
+.miles td{padding:6px 0} .miles td:first-child{width:44px;color:var(--dim)} .miles i{display:block;height:8px;border-radius:4px;background:var(--ac);opacity:.75}
+@media (max-width:760px){.mapwrap.flat{margin-left:0;margin-right:0;height:420px}}
+.miles td:nth-child(2){width:62%;padding-right:14px}
