@@ -144,3 +144,6 @@ dialog{border:1px solid var(--faint);border-radius:26px;background:rgba(20,22,44
  .mapwrap{height:360px;margin-left:-16px;margin-right:-16px} .mapinfo{left:16px}
 }
 @media(prefers-reduced-motion:reduce){*,.scene{animation:none!important;transition-duration:.01s!important}}
+
+/* the Mac app: no scroll bar strip beside the sky. Scrolling still works. */
+@media(display-mode:standalone){html{scrollbar-width:none} html::-webkit-scrollbar{display:none}}

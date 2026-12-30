@@ -230,7 +230,7 @@
     const keepOmni = f && f.id === 'omni', sel = keepOmni ? [f.selectionStart, f.selectionEnd] : null, mark = f && view.contains(f) && f.dataset.act ? ['act', 'id', 'k', 'v', 'day'].filter(n => f.dataset[n]).map(n => `[data-${n}="${CSS.escape(f.dataset[n])}"]`).join('') : null;
     if (!PrivateData.hasKey() && !A.get('cfg/name') && !A.list('event/').length) view.innerHTML = `<section class="hero"><h1>Ascent</h1><div class="panel connect"><h2>Connect this device</h2>${keyForm()}</div></section>`;
     else view.innerHTML = VIEWS[tab]();
-    document.body.classList.toggle('deep', tab !== 'today' && tab !== 'train'); document.body.classList.toggle('train', tab === 'train');
+    document.body.classList.toggle('deep', tab !== 'today' && tab !== 'train'); document.body.classList.toggle('train', tab === 'train'); tint();
     $('#nav').innerHTML = TABS.map(([id, l]) => `<button data-act="go" data-v="${id}" ${id === tab ? 'aria-current="page"' : ''}>${svg(id)}${l}</button>`).join('') + `<button class="set" data-act="settings">${svg('settings')}Settings</button>`;
     if (keepOmni) { const o = $('#omni'); if (o) { o.focus({ preventScroll: true }); o.setSelectionRange(...sel); } } else if (mark) { const e = view.querySelector(mark); if (e) e.focus({ preventScroll: true }); }
     if (tab === 'today') { guess(); micLook(); } else if (Voice.state === 'live') Voice.cancel(); if (tab === 'train') RunMap.mount($('#map'), DB.map, runs(), pickRun);
@@ -452,10 +452,16 @@
     const part = h > sky.up - .8 && h < sky.up + 1.1 ? 'dawn' : h > sky.down - 1.2 && h < sky.down + .7 ? 'dusk' : h >= sky.up && h <= sky.down ? 'day' : 'night';
     if (snow) return { art: part === 'night' ? 'snow' : 'storm', fall: 'snow' }; if (rain) return { art: 'storm', fall: 'rain' }; return { art: part, fall: null };
   }
-  let shown = '', layer = 0, fall = null, fxOn = false;
+  let shown = '', layer = 0, fall = null, fxOn = false, art = null;
+  /* the Mac app's title bar takes the color of the top edge of the sky, with the same shading style.css puts over it */
+  function tint() {
+    if (!art) return; const c = document.createElement('canvas'), x = c.getContext('2d'), k = Math.max(innerWidth / art.width, innerHeight / art.height), w = innerWidth / k, y = (art.height - innerHeight / k) / 2 + (tab === 'train' ? .23 * innerHeight / k : 0);
+    c.width = c.height = 1; x.imageSmoothingQuality = 'high'; x.drawImage(art, (art.width - w) * .62, y, w, Math.max(2, 4 / k), 0, 0, 1, 1); let p = [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); const over = (q, a) => { p = p.map((v, i) => v * (1 - a) + q[i] * a); };
+    if (document.body.classList.contains('deep')) over([9, 11, 26], .5); over([8, 10, 26], .34); $('meta[name=theme-color]').content = '#' + p.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+  }
   function paint() {
     const s = scene(), src = `art-${innerWidth / innerHeight < .8 ? 'p' : 'a'}-${s.art}.jpg`; fall = s.fall; fx(); if (src === shown) return; shown = src;
-    const im = new Image(); im.onload = () => { if (shown !== src) return; const L = document.querySelectorAll('.scene'); layer = 1 - layer; L[layer].style.backgroundImage = `url(${src})`; L[layer].classList.add('on'); L[1 - layer].classList.remove('on'); }; im.src = src;
+    const im = new Image(); im.onload = () => { if (shown !== src) return; art = im; tint(); const L = document.querySelectorAll('.scene'); layer = 1 - layer; L[layer].style.backgroundImage = `url(${src})`; L[layer].classList.add('on'); L[1 - layer].classList.remove('on'); }; im.src = src;
   }
   function fx() {
     if (fxOn || !fall || matchMedia('(prefers-reduced-motion: reduce)').matches) return; fxOn = true; const c = $('#fx'), x = c.getContext('2d'); let W, H, t0 = performance.now();
@@ -468,7 +474,7 @@
   DB.on((why) => { if (why === 'state') document.querySelectorAll('.sync').forEach(b => { b.outerHTML = syncBtn(); }); else render(); });
   let shownDay = today(), rz; const wake = () => { if (document.hidden) return; if (shownDay !== today()) { shownDay = today(); cursor = shownDay; render(true); } paint(); weather(); DB.sync(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) DB.sync(); else wake(); }); addEventListener('focus', wake); addEventListener('online', wake); setInterval(wake, 120000);
-  addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { paint(); RunMap.resize(); }, 120); }); sheet.addEventListener('close', () => { if (waiting) render(true); });
+  addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { paint(); tint(); RunMap.resize(); }, 120); }); sheet.addEventListener('close', () => { if (waiting) render(true); });
   const h0 = location.hash.slice(1); if (VIEWS[h0]) tab = h0;
   render(true); wake(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
