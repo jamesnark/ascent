@@ -27,7 +27,17 @@ const RunMap = (() => {
   /* ---- overhead view: north up, drag to move, pinch or + to zoom, tap a road you run ---- */
   let flat = false, fc = null, fkey = null, onTap = null, hot = { route: null, ids: null };
   const F2 = (p) => [W / 2 + (p[0] - fc.x) * fc.z, H / 2 - (p[1] - fc.y) * fc.z], INV = (q) => [fc.x + (q[0] - W / 2) / fc.z, fc.y - (q[1] - H / 2) / fc.z];
-  const lines = (rt) => rt._l || (rt._l = rt.l.map(s => unpack(s).map(toXY)));
+  const whole = (rt) => rt._l || (rt._l = rt.l.map(s => unpack(s).map(toXY)));
+  // a long trail only shows the stretch the runs have covered
+  const steps = (l, n, f) => { for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.ceil(d / n)); if (!b.j) for (let j = i > 1 ? 1 : 0; j <= k; j++) f([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k], d / k); } };
+  function lines(rt) {
+    const L = whole(rt); if (rt._r === runs) return rt._t; rt._r = runs; rt._t = L; let len = 0; L.forEach(l => steps(l, 1e9, (p, d) => { len += d / 2; })); if (len < 5000 || !runs.length) return L;
+    const cell = (p, a, b) => (Math.round(p[0] / 15) + a) + ',' + (Math.round(p[1] / 15) + b), trail = new Set(), done = new Set(), mark = (S, p) => { for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (a * a + b * b <= 9) S.add(cell(p, a, b)); };
+    L.forEach(l => steps(l, 12, p => mark(trail, p)));
+    for (const r of runs) { const on = []; let n = 0; steps(r.xy, 12, (p, d) => { if (trail.has(cell(p, 0, 0))) { on.push(p); n += d; } }); if (n >= (rt.min || 300)) on.forEach(p => mark(done, p)); }
+    const out = []; L.forEach(l => { let cur = null; steps(l, 12, p => { if (done.has(cell(p, 0, 0))) { if (!cur) out.push(cur = []); cur.push(p); } else cur = null; }); });
+    const T = out.filter(l => l.length > 1); if (T.length) rt._t = T; return rt._t;
+  }
   const clampZ = (z) => Math.max(.012, Math.min(1.6, z));
   function boxed(pts, pad) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys); return { x: (a + b) / 2, y: (c + d) / 2, z: clampZ(Math.min((W - pad) / Math.max(200, b - a), (H - pad) / Math.max(200, d - c))) }; }
   function focus(key) {
