@@ -203,7 +203,9 @@
   /* a school year runs June to May: the summer before it, cross country, winter, track */
   function year(n) { const hs = cfg('hs', null), g = hs ? 9 + n - hs : 0; return { id: 'y' + n, n, from: n + '-06-01', to: n + 1 + '-05-31', name: g > 0 && g < 13 ? g + (g === 1 ? 'st' : g === 2 ? 'nd' : g === 3 ? 'rd' : 'th') : n + '-' + String(n + 1).slice(2) }; }
   const yearOf = (d) => +d.slice(0, 4) - (+d.slice(5, 7) < 6 ? 1 : 0);
-  const seasons = (y) => [['Summer', y.n + '-06-01', y.n + '-07-31'], ['XC', y.n + '-08-01', y.n + '-10-31'], ['Winter', y.n + '-11-01', add(y.n + 1 + '-03-01', -1)], ['Track', y.n + 1 + '-03-01', y.n + 1 + '-05-31']].map(x => ({ id: x[1], from: x[1], to: x[2], short: x[0], name: y.name + ' ' + (x[0] === 'XC' ? 'XC' : x[0].toLowerCase()) }));
+  /* real season dates where they differ from the usual Aug 1 and Nov 1: [XC starts, winter starts] */
+  const TURN = { 2026: ['-08-03', '-10-26'] };
+  const seasons = (y) => { const [xc, win] = TURN[y.n] || ['-08-01', '-11-01']; return [['Summer', y.n + '-06-01', add(y.n + xc, -1)], ['XC', y.n + xc, add(y.n + win, -1)], ['Winter', y.n + win, add(y.n + 1 + '-03-01', -1)], ['Track', y.n + 1 + '-03-01', y.n + 1 + '-05-31']].map(x => ({ id: x[1], from: x[1], to: x[2], short: x[0], name: y.name + ' ' + (x[0] === 'XC' ? 'XC' : x[0].toLowerCase()) })); };
   const season = (d) => seasons(year(yearOf(d))).find(s => d >= s.from && d <= s.to);
   const cut = (s) => (s && s.length > 110 ? s.slice(0, 107).replace(/\s+\S*$/, '') + '...' : s);
   const wtag = (x) => x.w && x.w.t ? x.w.t : '';
