@@ -50,7 +50,7 @@ const Inbox = (() => {
     for (let i = 0; i < pings.length; i++) {
       const p = pings[i], q = pings[i + 1]; if (!q || q.at - p.at > 5 * 36e5 || q.at - p.at < 6e4) continue;
       const w = within(all, p.at, q.at, hr); if (!w || w.mi < .1 || w.sec < 60) continue; // after an end, the next start usually has too little running between them
-      if (w.sec / w.mi > 660) continue; // his rule: slower than 11 minutes a mile does not count as a run
+      if (w.sec / w.mi > 1200) continue; // slower than 20 minutes a mile is not a run
       out.push({ id: 'w' + Math.round(p.at / 1000).toString(36), date: local(p.at, p.zone), mi: w.mi, sec: w.sec, start: new Date(p.at).toISOString(), hr: w.hr || null, d: w.d, splits: w.splits, rem: w.rem }); i++;
     }
     return { runs: out, bad: F.some(f => f.bad), got: all.length, pings: pings.length };
@@ -59,8 +59,8 @@ const Inbox = (() => {
   function changes(files, A) {
     const r = runs(files), have = A.list('run/'), put = {};
     for (const x of r.runs) {
-      const k = 'run/' + x.id, v = A.get(k), n = { date: x.date, mi: x.mi, sec: x.sec, note: '', start: x.start, auto: [x.mi, x.sec] }; const more = {}; for (const f of ['hr', 'd', 'splits', 'rem']) if (x[f]) more[f] = x[f]; Object.assign(n, more);
-      if (A.has(k)) { if (v && v.auto && v.mi === v.auto[0] && v.sec === v.auto[1] && x.mi > v.mi) put[k] = Object.assign({}, v, { mi: x.mi, sec: x.sec, auto: [x.mi, x.sec] }, more); else if (v && v.auto && v.mi === v.auto[0] && ((!v.hr && x.hr) || (!v.d && x.d))) put[k] = Object.assign({}, v, more); continue; }
+      const k = 'run/' + x.id, v = A.get(k), n = { date: x.date, mi: x.mi, sec: x.sec, note: '', start: x.start, auto: [x.mi, x.sec] }; const more = {}; for (const f of ['hr', 'd', 'splits', 'rem']) if (x[f]) more[f] = x[f]; const slow = x.sec / x.mi > 660 || undefined; Object.assign(n, more, { slow }); // his rule: slower than 11 minutes a mile does not count, unless he sorts it as a run with a friend
+      if (A.has(k)) { if (v && v.auto && v.mi === v.auto[0] && v.sec === v.auto[1] && x.mi > v.mi) put[k] = Object.assign({}, v, { mi: x.mi, sec: x.sec, auto: [x.mi, x.sec], slow: v.kind ? undefined : slow }, more); else if (v && v.auto && v.mi === v.auto[0] && ((!v.hr && x.hr) || (!v.d && x.d))) put[k] = Object.assign({}, v, more); continue; }
       if (have.some(h => h.date === x.date && ((h.start && Math.abs(Date.parse(h.start) - Date.parse(x.start)) < 3e5) || (!h.auto && h.mi && Math.abs(h.mi - x.mi) < .35)))) continue; put[k] = n;
     }
     return { put, info: r };
