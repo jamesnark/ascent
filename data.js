@@ -69,13 +69,13 @@ const DB = (() => {
   let ai = load('asc.ai', { key: null, cap: 5 }), aiAt = 0;
   const setAi = (v) => { ai = { key: (v && v.key) || null, cap: v && v.cap > 0 ? v.cap : 5, groq: (v && v.groq) || null, words: (v && v.words) || '' }; aiAt = Date.now(); keep('asc.ai', ai); };
 
-  /* runs from the iPhone shortcut. Files are kept a week so a late watch sync can still complete a run. */
+  /* runs from the iPhone shortcut. Files are kept three days so a late watch sync can still complete a run. */
   let box = load('asc.box', {}), boxInfo = null;
   async function inbox() {
     const files = await PrivateData.folder('ascent/inbox'), next = {}; let fresh = false;
     for (const f of files) { if (box[f.name] == null) { box[f.name] = await PrivateData.text('ascent/inbox/' + f.name); fresh = true; } next[f.name] = box[f.name]; }
     box = next; keep('asc.box', box); if (!fresh) return false; const c = Inbox.changes(Object.values(box), A); boxInfo = c.info; if (Object.keys(c.put).length) A.put(c.put);
-    for (const f of files) { const p = Inbox.parse(box[f.name]); if (p && Date.now() - p.at > 7 * 864e5) await PrivateData.remove('ascent/inbox/' + f.name, f.sha); } return Object.keys(c.put).length > 0;
+    for (const f of files) { const p = Inbox.parse(box[f.name]); if (p && Date.now() - p.at > 3 * 864e5) await PrivateData.remove('ascent/inbox/' + f.name, f.sha); } return Object.keys(c.put).length > 0;
   }
   let timer = null, running = null, again = false;
   function queue(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }

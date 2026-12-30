@@ -405,10 +405,20 @@
     const seg = S.map(x => x[0] === 1 ? row(`<b>${++n}</b> ${esc(x[3])}${/min$|progression/.test(x[3]) ? ` <small class="dim">${len(x[1])}</small>` : ''}`, clock(x[2]), pace(x[1], x[2]), 'rep') : x[0] === 2 ? row('Recovery' + (x[1] > 40 ? ` <small>jog ${len(x[1])}</small>` : ''), clock(x[2]), '', 'rest') : row(x[0] ? 'Cool-down' : 'Warm-up', len(x[1]), pace(x[1], x[2]), 'rest')).join('');
     const sp = r.splits || [], lo = Math.min(...sp), hi = Math.max(...sp);
     openSheet(`<div class="stack"><div><h2>${esc(w.t || (r.mi ? r.mi + ' mile run' : 'Run'))}</h2><p class="dim">${fd(r.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>${r.note ? `<p style="margin-top:8px">${esc(r.note)}</p>` : ''}${r.log ? `<p class="dim sm" style="margin-top:4px">${r.src === 'log' ? 'From your practice log, day ' + r.log + '. No watch data.' : 'Note from your practice log, day ' + r.log + '.'}</p>` : ''}</div>
-      <div class="stats">${fact(r.mi || '?', 'miles')}${r.sec ? fact(clock(r.sec), 'time') : ''}${r.sec && r.mi ? fact(clock(r.sec / r.mi), 'average /mi') : ''}</div>${spots.length ? `<p class="dim sm">On ${esc(spots.join(' and '))}</p>` : r.at ? `<p class="dim sm">At ${esc(r.at)}</p>` : ''}
+      <div class="stats">${fact(r.mi || '?', 'miles')}${r.sec ? fact(clock(r.sec), 'time') : ''}${r.sec && r.mi ? fact(clock(r.sec / r.mi), 'average /mi') : ''}${r.hr ? fact(r.hr[0], 'average heart rate') + fact(r.hr[1], 'highest heart rate') : ''}${r.f != null ? fact(r.f + '°', r.fe ? 'temperature nearby' : 'temperature') : ''}${r.up != null ? fact(r.up + ' ft', 'climbed') : ''}</div>${spots.length ? `<p class="dim sm">On ${esc(spots.join(' and '))}</p>` : r.at ? `<p class="dim sm">At ${esc(r.at)}</p>` : ''}
       ${seg ? `<div><h3>The workout</h3>${avgs.length ? `<p class="dim sm">${avgs.join(' · ')}</p>` : ''}<table class="reps">${seg}</table><p class="dim sm" style="margin-top:8px">Built from your watch's lap presses, pauses and speed. Distances are rounded, so fix the name in Edit if it is off.</p></div>` : ''}
       ${sp.length ? `<div><h3>Mile splits</h3><table class="miles">${sp.map((s, i) => `<tr><td>${i + 1}</td><td><i style="width:${hi > lo ? 45 + 55 * (hi - s) / (hi - lo) : 80}%"></i></td><td class="num">${clock(s)}</td></tr>`).join('')}${r.rem ? `<tr><td>${(r.rem[0] / 1609.344).toFixed(2)}</td><td></td><td class="num">${clock(r.rem[1])}</td></tr>` : ''}</table></div>` : ''}
       <div class="row">${r.rt ? `<button class="btn main" data-act="onmap" data-id="${esc(id)}">Show on map</button>` : ''}<button class="btn" data-act="edit-run" data-id="${esc(id)}">Edit</button><button class="btn" data-act="close">Close</button></div></div>`); sheet.scrollTop = 0;
+  }
+  /* new runs come without weather, so look up the temperature for that hour: at the route if there is one, else where he is */
+  const looked = {};
+  async function temps() {
+    if (DB.state === 'off') return; const L = runs().filter(r => r.f == null && r.start && !looked[r.id] && (r.auto || r.rt) && Date.now() - Date.parse(r.start) < 80 * 864e5 && Date.now() - Date.parse(r.start) > 0 && !/^h/.test(r.id)).slice(0, 5);
+    for (const r of L) {
+      looked[r.id] = 1; if (!r.rt && !geo.on && !/^America\/(Ind|New_York|Kentucky|Detroit)/.test(devZone())) continue; const p = r.rt ? RunMap.unpack(r.rt)[0] : geo.on ? [geo.lat, geo.lon] : [INDY.lat, INDY.lon], day = (n) => new Date(Date.parse(r.start) + n * 864e5).toISOString().slice(0, 10);
+      try { const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p[0]}&longitude=${p[1]}&hourly=temperature_2m&temperature_unit=fahrenheit&timeformat=unixtime&start_date=${day(0)}&end_date=${day(0)}`)).json(), t = Date.parse(r.start) / 1000 + (r.sec || 0) / 2, H = j.hourly; let n = -1; H.time.forEach((x, i) => { if (H.temperature_2m[i] != null && (n < 0 || Math.abs(x - t) < Math.abs(H.time[n] - t))) n = i; });
+        const k = 'run/' + r.id, v = A.get(k); if (n >= 0 && Math.abs(H.time[n] - t) < 5400 && v && v.f == null) A.put({ [k]: Object.assign({}, v, { f: Math.round(H.temperature_2m[n]), fe: 1 }) }); } catch (e) { }
+    }
   }
   function runSheet(id) {
     const r = id ? A.get('run/' + id) : { date: today(), mi: '', sec: null, note: '' }; if (!r) return; const k = 'run/' + (id || uid()); onDel = () => { A.put({ [k]: null }); pickRun = null; toast('Deleted', () => A.put({ [k]: r })); };
@@ -535,7 +545,7 @@
   }
 
   /* ---------- start ---------- */
-  DB.on((why) => { if (why === 'state') document.querySelectorAll('.sync').forEach(b => { b.outerHTML = syncBtn(); }); else render(); });
+  DB.on((why) => { if (why === 'state') { document.querySelectorAll('.sync').forEach(b => { b.outerHTML = syncBtn(); }); if (DB.state === 'ok') temps(); } else render(); });
   let shownDay = today(), rz; const wake = () => { if (document.hidden) return; if (shownDay !== today()) { shownDay = today(); cursor = shownDay; render(true); } paint(); weather(); DB.sync(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) DB.sync(); else wake(); }); addEventListener('focus', wake); addEventListener('online', wake); setInterval(wake, 120000);
   addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { paint(); tint(); RunMap.resize(); }, 120); }); sheet.addEventListener('close', () => { if (waiting) render(true); });
