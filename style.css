@@ -181,8 +181,6 @@ dialog{border:1px solid var(--faint);border-radius:26px;background:rgba(20,22,44
 .reps .num{white-space:nowrap;padding-left:10px} .reps td:last-child{text-align:right} .reps small.onoff{display:block;color:var(--dim)}
 .logseg{margin-bottom:10px} .logseg button:disabled{opacity:.4;cursor:default}
 @media (max-width:760px){.logseg{max-width:100%;overflow-x:auto} .logseg button{padding:8px 11px}}
-.logmap .mapwrap{margin-top:0}
-@media (max-width:760px){.logmap .mapwrap,.logmap .mapwrap.flat{height:300px}}
 
 /* run page: black, after the Activity app */
 dialog.runpage{width:min(560px,100vw);max-width:100vw;height:min(900px,94dvh);max-height:94dvh;padding:0;background:#000;border-color:#2c2c2e;--glass2:#1c1c1e;--dim:#a1a1a8;--faint:#333338;--lime:#a8e05f;--ac:#a8e05f;--ac-ink:#10180a} dialog.runpage::backdrop{background:rgba(0,0,0,.72)} .runpage :focus-visible{outline-color:var(--lime)}
@@ -200,3 +198,5 @@ dialog.runpage{width:min(560px,100vw);max-width:100vw;height:min(900px,94dvh);ma
 @media (max-width:760px){dialog.runpage{width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;margin:0} .rbar.over{padding-top:env(safe-area-inset-top)} .rbar:not(.over){padding-top:calc(8px + env(safe-area-inset-top))} .hero .rmap{height:44dvh;min-height:290px}}
 .rbody:focus{outline:none} .tile:last-child:nth-child(odd){grid-column:1/-1} .runpage .mread,.runpage .mkey,.runpage .mcred,.runpage .gbox small{background:rgba(0,0,0,.74)}
 dialog.runpage .rbar{margin:0;min-height:0} dialog.runpage .rwrap.hero{margin:0}
+.trainslot{height:112px} .trainslot .logseg{margin:0 0 10px!important} .mapwrap,.mapwrap.flat{margin-top:0} .mapby{font-size:11.5px;color:var(--dim);opacity:.75;margin-top:18px} .mapby a{color:inherit}
+@media (max-width:760px){.mapwrap,.mapwrap.flat{height:360px}}
