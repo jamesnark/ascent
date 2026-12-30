@@ -378,7 +378,7 @@
 
   /* ---------- sheets ---------- */
   const sheet = $('#sheet'); let onSave = null;
-  function openSheet(html, save) { sheet.innerHTML = html; onSave = save || null; if (!sheet.open) sheet.showModal(); }
+  function openSheet(html, save) { sheet.classList.remove('runpage'); delete sheet.dataset.run; sheet.innerHTML = html; onSave = save || null; if (!sheet.open) sheet.showModal(); }
   const F = (l, n, v, a) => `<label>${l}<input name="${n}" value="${esc(v == null ? '' : v)}" ${a || ''}></label>`;
   const foot = (del) => `<div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="close">Cancel</button>${del ? `<button type="button" class="btn danger" style="margin-left:auto" data-act="sheet-del">Delete</button>` : ''}</div>`;
   let onDel = null;
@@ -398,17 +398,18 @@
     });
   }
   /* one run: what the workout was, every rep, mile splits */
-  function runView(id) {
+  function runView(id, again) {
     const r = A.get('run/' + id); if (!r) return; const w = r.w || {}, S = w.s || [], pace = (m, s) => m > 40 && s ? clock(s / (m / 1609.344)) + ' /mi' : '', len = (m) => m >= 1200 ? (m / 1609.344).toFixed(2) + ' mi' : m + ' m', reps = S.filter(x => x[0] === 1), spots = routesOf(r).map(i => DB.map.routes.find(t => t.id === i).name).concat(wayOf(Object.assign({ id }, r)) || []); let n = 0;
     const same = {}; reps.forEach(x => (same[x[3]] = same[x[3]] || []).push(x[2])); const avgs = Object.keys(same).filter(k => same[k].length > 1).map(k => `${esc(k)} average ${clock(same[k].reduce((a, b) => a + b, 0) / same[k].length)}`);
     const row = (a, b, c, d) => `<tr class="${d || ''}"><td>${a}</td><td class="num">${b}</td><td class="num">${c}</td></tr>`;
     const seg = S.map(x => x[0] === 1 ? row(`<b>${++n}</b> ${esc(x[3])}${/min$|progression/.test(x[3]) ? ` <small class="dim">${len(x[1])}</small>` : ''}`, clock(x[2]), pace(x[1], x[2]), 'rep') : x[0] === 2 ? row('Recovery' + (x[1] > 40 ? ` <small>jog ${len(x[1])}</small>` : ''), clock(x[2]), '', 'rest') : row(x[0] ? 'Cool-down' : 'Warm-up', len(x[1]), pace(x[1], x[2]), 'rest')).join('');
-    const sp = r.splits || [], lo = Math.min(...sp), hi = Math.max(...sp);
+    const D = RunDetail.of(Object.assign({ id }, r)), at = again ? sheet.scrollTop : 0;
     openSheet(`<div class="stack"><div><h2>${esc(w.t || (r.mi ? r.mi + ' mile run' : 'Run'))}</h2><p class="dim">${fd(r.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>${r.note ? `<p style="margin-top:8px">${esc(r.note)}</p>` : ''}${r.log ? `<p class="dim sm" style="margin-top:4px">${r.src === 'log' ? 'From your practice log, day ' + r.log + '. No watch data.' : 'Note from your practice log, day ' + r.log + '.'}</p>` : ''}</div>
       <div class="stats">${fact(r.mi || '?', 'miles')}${r.sec ? fact(clock(r.sec), 'time') : ''}${r.sec && r.mi ? fact(clock(r.sec / r.mi), 'average /mi') : ''}${r.hr ? fact(r.hr[0], 'average heart rate') + fact(r.hr[1], 'highest heart rate') : ''}${r.f != null ? fact(r.f + '°', r.fe ? 'temperature nearby' : 'temperature') : ''}${r.up != null ? fact(r.up + ' ft', 'climbed') : ''}</div>${spots.length ? `<p class="dim sm">On ${esc(spots.join(' and '))}</p>` : r.at ? `<p class="dim sm">At ${esc(r.at)}</p>` : ''}
       ${seg ? `<div><h3>The workout</h3>${avgs.length ? `<p class="dim sm">${avgs.join(' · ')}</p>` : ''}<table class="reps">${seg}</table><p class="dim sm" style="margin-top:8px">Built from your watch's lap presses, pauses and speed. Distances are rounded, so fix the name in Edit if it is off.</p></div>` : ''}
-      ${sp.length ? `<div><h3>Mile splits</h3><table class="miles">${sp.map((s, i) => `<tr><td>${i + 1}</td><td><i style="width:${hi > lo ? 45 + 55 * (hi - s) / (hi - lo) : 80}%"></i></td><td class="num">${clock(s)}</td></tr>`).join('')}${r.rem ? `<tr><td>${(r.rem[0] / 1609.344).toFixed(2)}</td><td></td><td class="num">${clock(r.rem[1])}</td></tr>` : ''}</table></div>` : ''}
-      <div class="row">${r.rt ? `<button class="btn main" data-act="onmap" data-id="${esc(id)}">Show on map</button>` : ''}<button class="btn" data-act="edit-run" data-id="${esc(id)}">Edit</button><button class="btn" data-act="close">Close</button></div></div>`); sheet.scrollTop = 0;
+      ${D ? RunDetail.route(D, r, RunMap.unpack) + RunDetail.graphs(D, r) + RunDetail.zones(D) : ''}${RunDetail.splits(D, r)}${D ? RunDetail.more(D, r) : ''}
+      <div class="row">${r.rt ? `<button class="btn main" data-act="onmap" data-id="${esc(id)}">Show on map</button>` : ''}<button class="btn" data-act="edit-run" data-id="${esc(id)}">Edit</button><button class="btn" data-act="close">Close</button></div></div>`); sheet.classList.add('runpage'); sheet.dataset.run = id; sheet.scrollTop = at; RunDetail.bind(sheet);
+    if (!again) { const had = JSON.stringify(D); RunDetail.load().then(() => { if (sheet.open && sheet.dataset.run === id && JSON.stringify(RunDetail.of(Object.assign({ id }, r))) !== had) runView(id, true); }); }
   }
   /* new runs come without weather, so look up the temperature for that hour: at the route if there is one, else where he is */
   const looked = {};

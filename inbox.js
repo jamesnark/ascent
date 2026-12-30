@@ -20,7 +20,7 @@ const Inbox = (() => {
   function within(all, a, b, hr) {
     const by = {}; all.forEach(x => { if (x.a >= a - 5000 && x.b <= b + 60000) (by[x.src] = by[x.src] || []).push(x); });
     const names = Object.keys(by), watch = names.filter(n => /watch/i.test(n)), sum = (n) => by[n].reduce((t, x) => t + x.mi, 0), pick = (watch.length ? watch : names).sort((p, q) => sum(q) - sum(p))[0]; if (pick === undefined) return null;
-    const l = by[pick].slice().sort((p, q) => p.a - q.a), mi = sum(pick), t0 = Math.max(a, l[0].a), t1 = Math.min(b, Math.max(...l.map(x => x.b))); const g = moving(l, t0, t1, hr || []); if (g.sec >= 60 && g.mi > mi * .6) return { mi: g.mi, sec: g.sec, t0, hr: g.hr }; return { mi: Math.round(mi * 100) / 100, sec: Math.round((t1 - t0) / 1000), t0 };
+    const l = by[pick].slice().sort((p, q) => p.a - q.a), mi = sum(pick), t0 = Math.max(a, l[0].a), t1 = Math.min(b, Math.max(...l.map(x => x.b))); const g = moving(l, t0, t1, hr || []); if (g.sec >= 60 && g.mi > mi * .6) return { mi: g.mi, sec: g.sec, t0, hr: g.hr, d: g.d, splits: g.splits, rem: g.rem }; return { mi: Math.round(mi * 100) / 100, sec: Math.round((t1 - t0) / 1000), t0 };
   }
   /* the watch leaves pauses out of its time, but Health samples keep going. Count only the seconds spent at running speed (4 mph over about 30 seconds). */
   function moving(l, a, b, hr) {
@@ -29,7 +29,17 @@ const Inbox = (() => {
     for (let j = 0; j <= n; j++) c[j + 1] = c[j] + s[j];
     for (let j = 0; j <= n; j++) { const p = Math.max(0, j - h), q = Math.min(n + 1, j + h); go[j] = (c[q] - c[p]) / (q - p) * 3600 >= 4; if (go[j]) { sec++; mi += s[j]; } }
     for (const x of hr) { if (x.t < a || x.t > b || !go[Math.floor((x.t - a) / 1000)]) continue; sum += x.v; num++; top = Math.max(top, x.v); }
-    return { sec, mi: Math.round(mi * 100) / 100, hr: num >= 20 ? [Math.round(sum / num), Math.round(top)] : null };
+    return { sec, mi: Math.round(mi * 100) / 100, ...detail(s, go, n, hr.filter(x => x.t >= a && x.t <= b).map(x => [Math.floor((x.t - a) / 1000), x.v])), hr: num >= 20 ? [Math.round(sum / num), Math.round(top)] : null };
+  }
+  /* the same shape as ascent/detail.json: pace and heart rate about every 10 seconds, pauses, and each mile */
+  function detail(s, go, n, hr) {
+    const N = Math.min(150, Math.max(40, Math.round(n / 10))), w = n / N, mean = (l) => l.length ? l.reduce((t, x) => t + x, 0) / l.length : null, p = [], splits = [], sp = []; let from = null, mi = 0, sec = 0, t0 = 0;
+    const enc = (v, d) => { const l = v.filter(x => x != null); if (l.length < 10) return null; let lo = Math.min(...l), hi = Math.max(...l); if (hi - lo < 1e-6) hi = lo + 1; return [+lo.toFixed(d), +hi.toFixed(d), v.map(x => x == null ? ' ' : String.fromCharCode(35 + Math.round((x - lo) / (hi - lo) * 88))).join('').replace(/\\/g, '[')]; };
+    let V = [...Array(N)].map((_, i) => { const l = []; for (let j = Math.floor(i * w); j < (i + 1) * w; j++) if (go[j]) l.push(s[j] * 1609.344); return l.length >= w * .5 ? mean(l) : null; }); V = V.map((x, i) => x == null ? null : mean(V.slice(Math.max(0, i - 1), i + 2).filter(y => y != null)));
+    const B = [...Array(N)].map(() => []); hr.forEach(([t, v]) => { if (go[t]) B[Math.min(N - 1, Math.floor(t / w))].push(v); }); const beat = (a, b) => { const l = hr.filter(x => x[0] >= a && x[0] < b && go[x[0]]).map(x => x[1]); return l.length > 2 ? Math.round(mean(l)) : null; };
+    for (let j = 0; j <= n; j++) { if (!go[j]) { if (from == null) from = j; } else { if (from != null && from > 0 && j - from > 4) p.push([from, j]); from = null; sec++; mi += s[j]; if (mi >= splits.length + 1) { splits.push(sec - splits.reduce((a, b) => a + b, 0)); sp.push([beat(t0, j), null, null]); t0 = j; } } }
+    const left = mi - splits.length, rem = left > .02 ? [Math.round(left * 1609.344), sec - splits.reduce((a, b) => a + b, 0)] : null; if (rem) sp.push([beat(t0, n + 1), null, null]);
+    const g = {}, v = enc(V, 3), h = enc(B.map(mean), 0); if (v) g.v = v; if (h) g.hr = h; const d = { n: N, el: n, g, sp }; if (p.length) d.p = p; return { d, splits, rem };
   }
   /* files: [text]. Returns [{ id, date, mi, sec, start }] */
   function runs(files) {
@@ -41,7 +51,7 @@ const Inbox = (() => {
       const p = pings[i], q = pings[i + 1]; if (!q || q.at - p.at > 5 * 36e5 || q.at - p.at < 6e4) continue;
       const w = within(all, p.at, q.at, hr); if (!w || w.mi < .1 || w.sec < 60) continue; // after an end, the next start usually has too little running between them
       if (w.sec / w.mi > 1200) continue; // slower than 20 minutes a mile is not a run
-      out.push({ id: 'w' + Math.round(p.at / 1000).toString(36), date: local(p.at, p.zone), mi: w.mi, sec: w.sec, start: new Date(p.at).toISOString(), hr: w.hr || null }); i++;
+      out.push({ id: 'w' + Math.round(p.at / 1000).toString(36), date: local(p.at, p.zone), mi: w.mi, sec: w.sec, start: new Date(p.at).toISOString(), hr: w.hr || null, d: w.d, splits: w.splits, rem: w.rem }); i++;
     }
     return { runs: out, bad: F.some(f => f.bad), got: all.length, pings: pings.length };
   }
@@ -49,8 +59,8 @@ const Inbox = (() => {
   function changes(files, A) {
     const r = runs(files), have = A.list('run/'), put = {};
     for (const x of r.runs) {
-      const k = 'run/' + x.id, v = A.get(k), n = { date: x.date, mi: x.mi, sec: x.sec, note: '', start: x.start, auto: [x.mi, x.sec] }; if (x.hr) n.hr = x.hr;
-      if (A.has(k)) { if (v && v.auto && v.mi === v.auto[0] && v.sec === v.auto[1] && x.mi > v.mi) put[k] = Object.assign({}, v, { mi: x.mi, sec: x.sec, auto: [x.mi, x.sec] }, x.hr ? { hr: x.hr } : {}); else if (v && v.auto && !v.hr && x.hr) put[k] = Object.assign({}, v, { hr: x.hr }); continue; }
+      const k = 'run/' + x.id, v = A.get(k), n = { date: x.date, mi: x.mi, sec: x.sec, note: '', start: x.start, auto: [x.mi, x.sec] }; const more = {}; for (const f of ['hr', 'd', 'splits', 'rem']) if (x[f]) more[f] = x[f]; Object.assign(n, more);
+      if (A.has(k)) { if (v && v.auto && v.mi === v.auto[0] && v.sec === v.auto[1] && x.mi > v.mi) put[k] = Object.assign({}, v, { mi: x.mi, sec: x.sec, auto: [x.mi, x.sec] }, more); else if (v && v.auto && v.mi === v.auto[0] && ((!v.hr && x.hr) || (!v.d && x.d))) put[k] = Object.assign({}, v, more); continue; }
       if (have.some(h => h.date === x.date && ((h.start && Math.abs(Date.parse(h.start) - Date.parse(x.start)) < 3e5) || (!h.auto && h.mi && Math.abs(h.mi - x.mi) < .35)))) continue; put[k] = n;
     }
     return { put, info: r };
