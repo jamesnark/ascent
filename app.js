@@ -371,7 +371,7 @@
   }
   function runSheet(id) {
     const r = id ? A.get('run/' + id) : { date: today(), mi: '', sec: null, note: '' }; if (!r) return; const k = 'run/' + (id || uid()); onDel = () => { A.put({ [k]: null }); pickRun = null; toast('Deleted', () => A.put({ [k]: r })); };
-    openSheet(`<form data-form="sheet"><h2>${id ? 'Edit run' : 'Log a run'}</h2>${F('Day', 'date', r.date, 'type="date" required')}<div class="two">${F('Miles', 'mi', r.mi, 'inputmode="decimal"')}${F('Time', 'time', r.sec ? clock(r.sec) : '', 'placeholder="38:20" pattern="\\d{1,3}(:\\d{2}){1,2}" title="Like 38:20 or 1:20:04"')}</div><label>Notes<textarea name="note" rows="3" placeholder="6 x 400, legs felt heavy">${esc(r.note)}</textarea></label>${foot(id)}</form>`, (f) => A.put({ [k]: Object.assign({}, r, { date: f.date, mi: parseFloat(f.mi) || null, sec: f.time ? Parse.secs(f.time) : null, note: f.note.trim() }) }));
+    openSheet(`<form data-form="sheet"><h2>${id ? 'Edit run' : 'Log a run'}</h2>${F('Day', 'date', r.date, 'type="date" required')}<div class="two">${F('Miles', 'mi', r.mi, 'inputmode="decimal"')}${F('Time', 'time', r.sec ? clock(r.sec) : '', 'placeholder="38:20" pattern="\\d{1,3}(:\\d{2}){1,2}" title="Like 38:20 or 1:20:04"')}</div><label>Notes<textarea name="note" rows="3" placeholder="6 x 400, legs felt heavy">${esc(r.note)}</textarea></label>${id && r.rt ? `<button type="button" class="btn" data-act="onmap" data-id="${esc(id)}">Show on map</button>` : ''}${foot(id)}</form>`, (f) => A.put({ [k]: Object.assign({}, r, { date: f.date, mi: parseFloat(f.mi) || null, sec: f.time ? Parse.secs(f.time) : null, note: f.note.trim() }) }));
   }
   function settings() {
     const on = PrivateData.hasKey(), d = cfg('day'), S = DB.school;
@@ -412,7 +412,7 @@
     'groq-off': async () => { try { await DB.saveAi({ groq: null }); settings(); render(); } catch (e) { $('#groqmsg').textContent = PrivateData.explain(e); } },
     'ai-off': async () => { try { await DB.saveAi({ key: null }); settings(); render(); } catch (e) { $('#aimsg').textContent = PrivateData.explain(e); } },
     fix: (b) => { const k = 'fix/' + b.k, f = A.get(k), t = DB.school.assignments.find(x => K(x) === b.k); if (!f || !t) return; const n = Object.assign({}, f, { base: t.due || null }); if (b.v === 'theirs') { delete n.date; delete n.time; } A.put({ [k]: n }); toast(b.v === 'theirs' ? 'Using your teacher\'s date' : 'Keeping yours', () => A.put({ [k]: f })); },
-    study: (b) => commit([study(b)]), hide: (b) => A.put({ ['hide/' + b.id]: true }), run: (b) => { const same = pickRun === b.id; if (tab !== 'train') { go('train'); } pickRun = same ? null : b.id; render(true); scrollTo({ top: 0, behavior: 'smooth' }); }, import: () => $('#gpx').click(),
+    study: (b) => commit([study(b)]), hide: (b) => A.put({ ['hide/' + b.id]: true }), run: (b) => { const same = pickRun === b.id; if (tab !== 'train') { go('train'); } pickRun = same ? null : b.id; render(true); scrollTo({ top: 0, behavior: 'smooth' }); }, import: () => $('#gpx').click(), onmap: (b) => { sheet.close(); sub.train = 'map'; pickRun = b.id; tab === 'train' ? render(true) : go('train'); scrollTo({ top: 0 }); },
     del: (b) => { const v = A.get(b.k); A.put({ [b.k]: null }); toast('Deleted', () => A.put({ [b.k]: v })); },
     ans: (b) => { const k = b.day + '/' + b.id; D.put({ [k]: D.get(k) === b.v ? null : b.v }); },
     ansall: (b) => { const v = hres(b.day, ch().group.id) === 'kept' ? null : 'kept'; D.put(Object.fromEntries(ch().group.items.map(f => [b.day + '/' + f[0], v]))); },

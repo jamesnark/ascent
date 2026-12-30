@@ -4,6 +4,8 @@ const RunMap = (() => {
   let cv, x, W, H, cam = null, from = null, to = null, t0 = 0, raf = 0, M = null, runs = [], sel = null;
   const STYLE = { 1: [.5, 2.4], 2: [.45, 2], 3: [.38, 1.6], 4: [.2, 1], 5: [.13, .8] };
   const toXY = (p) => [(p[1] - M.c[1]) * 111320 * Math.cos(M.c[0] * Math.PI / 180), (p[0] - M.c[0]) * 111000];
+  // routes from the Health import are packed as short text (encoded polyline)
+  const unpack = (s) => { if (typeof s !== 'string') return s; const o = []; let i = 0, a = 0, b = 0; const n = () => { let c, v = 0, k = 0; do { c = s.charCodeAt(i++) - 63; v |= (c & 31) << k; k += 5; } while (c >= 32); return v & 1 ? ~(v >> 1) : v >> 1; }; while (i < s.length) { a += n(); b += n(); o.push([a / 1e5, b / 1e5]); } return o; };
   function prep(m) {
     if (m._p) return m; m._p = m.ways.map(w => { const o = []; let a = 0, b = 0; for (let i = 0; i < w.p.length; i += 2) { a += w.p[i]; b += w.p[i + 1]; o.push([a, b]); } return { k: w.k, p: o }; }); return m;
   }
@@ -32,9 +34,9 @@ const RunMap = (() => {
       else if (w.k === 'c') { x.fillStyle = 'rgba(255,178,122,.2)'; x.fill(); x.strokeStyle = 'rgba(255,190,130,.85)'; x.lineWidth = 1.4; x.stroke(); }
       else { const s = STYLE[w.k] || STYLE[4]; x.strokeStyle = 'rgba(190,202,240,' + s[0] + ')'; x.lineWidth = s[1]; x.stroke(); }
     }
-    const order = runs.slice().reverse();
+    const order = runs.slice().reverse(), many = order.length > 40;
     order.forEach((r, i) => {
-      const lead = sel ? r.id === sel : i === order.length - 1, passes = lead ? [[12, .18, 16], [5, .6, 9], [2.2, 1, 0]] : [[6, .12, 8], [1.8, sel ? .3 : .65, 0]];
+      const lead = sel ? r.id === sel : i === order.length - 1, passes = lead ? [[12, .18, 16], [5, .6, 9], [2.2, 1, 0]] : many ? [[1.5, sel ? .1 : .28, 0]] : [[6, .12, 8], [1.8, sel ? .3 : .65, 0]];
       for (const [w, a, b] of passes) { line(pr, r.xy); x.shadowColor = '#ff9a4d'; x.shadowBlur = b; x.strokeStyle = lead && w < 3 ? '#fff0dc' : 'rgba(255,160,90,' + a + ')'; x.lineWidth = w; x.stroke(); }
       x.shadowBlur = 0;
     });
@@ -49,7 +51,7 @@ const RunMap = (() => {
   return {
     mount(canvas, map, list, picked) {
       cv = canvas; x = cv.getContext('2d'); if (!map || !size()) return; M = prep(map);
-      runs = list.filter(r => r.rt && r.rt.length > 1).map(r => ({ id: r.id, xy: r.rt.map(toXY) }));
+      runs = list.filter(r => r.rt && r.rt.length > 1).map(r => ({ id: r.id, xy: unpack(r.rt).map(toXY) })).filter(r => r.id === picked || Math.hypot(r.xy[0][0], r.xy[0][1]) < 40000);
       const r = runs.find(q => q.id === picked), next = r ? close(r) : area(), moved = picked !== sel; sel = r ? picked : null;
       cancelAnimationFrame(raf);
       if (cam && moved && !matchMedia('(prefers-reduced-motion: reduce)').matches) { from = cam; to = next; t0 = performance.now(); raf = requestAnimationFrame(step); } else { cam = next; draw(); }
