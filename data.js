@@ -6,6 +6,7 @@
    - study-hub/data.json       Classroom and PowerSchool, read only.
    - ascent/map.json           Street map for the Train tab, read only.
    - ascent/inbox/             Workout times and distance from the iPhone shortcut (see inbox.js).
+   - ascent/inbox/x-*.json     Whole watch workouts from the Ascent Sync iPhone app (see watch.js). Each becomes a run plus ascent/runs/<id>.json, then is removed.
    - ascent/ai.json            Claude key and monthly cap for the text box, Groq key and custom words for the mic. */
 const DB = (() => {
   'use strict';
@@ -72,10 +73,22 @@ const DB = (() => {
   /* runs from the iPhone shortcut. Files are kept three days so a late watch sync can still complete a run. */
   let box = load('asc.box', {}), boxInfo = null;
   async function inbox() {
-    const files = await PrivateData.folder('ascent/inbox'), next = {}; let fresh = false;
+    const every = await PrivateData.folder('ascent/inbox'), full = await watch(every.filter(f => /^x-.*\.json$/.test(f.name))), files = every.filter(f => !/^x-/.test(f.name)), next = {}; let fresh = false;
     for (const f of files) { if (box[f.name] == null) { box[f.name] = await PrivateData.text('ascent/inbox/' + f.name); fresh = true; } next[f.name] = box[f.name]; }
-    box = next; keep('asc.box', box); if (!fresh) return false; const c = Inbox.changes(Object.values(box), A); boxInfo = c.info; if (Object.keys(c.put).length) A.put(c.put);
-    for (const f of files) { const p = Inbox.parse(box[f.name]); if (p && Date.now() - p.at > 3 * 864e5) await PrivateData.remove('ascent/inbox/' + f.name, f.sha); } return Object.keys(c.put).length > 0;
+    box = next; keep('asc.box', box); if (!fresh) return full; const c = Inbox.changes(Object.values(box), A); boxInfo = c.info; if (Object.keys(c.put).length) A.put(c.put);
+    for (const f of files) { const p = Inbox.parse(box[f.name]); if (p && Date.now() - p.at > 3 * 864e5) await PrivateData.remove('ascent/inbox/' + f.name, f.sha); } return full || Object.keys(c.put).length > 0;
+  }
+  /* the raw file is only removed once both the run and its page are safely saved, so a dropped connection just means it is done again */
+  const stuck = {};
+  async function watch(files) {
+    let any = false;
+    for (const f of files.sort((a, b) => a.name < b.name ? -1 : 1)) {
+      if (stuck[f.sha]) continue; let x; const text = await PrivateData.text('ascent/inbox/' + f.name); try { x = Watch.convert(JSON.parse(text)); } catch (e) { stuck[f.sha] = 1; continue; }
+      const m = x && Watch.merge(x, A); if (m) { await PrivateData.update('ascent/runs/' + m.id + '.json', () => x.d, 'Ascent run'); RunDetail.keep(m.id, x.d); if (Object.keys(m.put).length) { A.put(m.put); any = true; } }
+      const at = +(/-(\d+)\.json$/.exec(f.name) || [])[1] * 1000 || Date.now(), c = A.get('cfg/watch'); if (!c || at > c.at) A.put({ 'cfg/watch': { at } });
+      await A.sync(); await PrivateData.remove('ascent/inbox/' + f.name, f.sha);
+    }
+    return any;
   }
   let timer = null, running = null, again = false;
   function queue(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }

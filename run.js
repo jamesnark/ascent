@@ -7,7 +7,12 @@ const RunDetail = (() => {
   function load() {
     return loading || (loading = PrivateData.read(FILE).then(r => { if (r.data) { all = r.data; try { localStorage.setItem(SAVED, JSON.stringify(all)); } catch (e) { } } return all; }).catch(() => { loading = null; return all; }));
   }
-  const of = (r) => r.d || (all && all[r.id]) || null, ready = () => !!all;
+  /* runs sent by the Ascent Sync app each have their own file, fetched the first time that run is opened. The last 40 stay on this device. */
+  const ONE = 'asc.runs'; let own = {}; try { own = JSON.parse(localStorage.getItem(ONE)) || {}; } catch (e) { }
+  function keep(id, d) { delete own[id]; own[id] = d; Object.keys(own).slice(0, -40).forEach(k => delete own[k]); try { localStorage.setItem(ONE, JSON.stringify(own)); } catch (e) { } }
+  const one = (id) => PrivateData.read('ascent/runs/' + id + '.json').then(r => { if (r.data) keep(id, r.data); }).catch(() => { });
+  const get = (r, id) => Promise.all([load(), r.x ? one(id) : null]);
+  const of = (r, id) => (r.x && own[id || r.id]) || r.d || (all && all[id || r.id]) || null, ready = () => !!all;
   const nums = (e) => [...e[2]].map(c => c === ' ' ? null : e[0] + (c.charCodeAt(0) - 35) / 88 * (e[1] - e[0]));
   const clock = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
   const pace = (v) => clock(1609.344 / v), whole = (v) => String(Math.round(v)), avg = (a) => { a = a.filter(x => x != null); return a.reduce((s, x) => s + x, 0) / a.length; };
@@ -117,5 +122,5 @@ const RunDetail = (() => {
       ${tiles ? `<section><h3>${g.v || g.el ? 'Graphs' : 'Running form'}${g.v || g.el ? '<button type="button" data-act="rp" data-v="map">Show all</button>' : ''}</h3><div class="tiles2">${tiles}</div></section>` : ''}${hero ? by : ''}</div>`;
   }
   const paint = (k) => save('asc.paint', k);
-  return { load, of, ready, bind, page, paint };
+  return { load, get, keep, of, ready, bind, page, paint };
 })();
