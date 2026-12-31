@@ -307,7 +307,7 @@
   }
 
   function goalsView() {
-    return top('Goals', '<button class="btn main" data-act="new-goal">Add a goal</button>') + `<div class="cols">${goals().map(g => { const dn = gdone(g), s = g.target ? saved(g) : 0; return `<section class="panel goal"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><button class="tick" style="width:30px;height:30px" role="checkbox" aria-checked="${dn}" aria-label="Reached: ${esc(g.name)}" data-act="goal" data-id="${esc(g.id)}">${svg('check', 12)}</button><h3 style="flex:1">${esc(g.name)}</h3>${g.shared ? '' : `<button class="btn tiny" data-act="del" data-k="goal/${esc(g.id)}" aria-label="Delete ${esc(g.name)}">×</button>`}</div>${dn ? '<p class="dim" style="margin-top:10px">Summit reached.</p>' : ''}${g.target ? `<p class="num" style="margin-top:16px">${cash(s)} <span class="dim">of ${cash(g.target)}</span></p><div class="prog"><i style="width:${Math.min(100, s / g.target * 100)}%"></i></div><form class="row" style="margin-top:14px;flex-wrap:nowrap" data-form="save" data-id="${esc(g.id)}"><input name="amt" inputmode="decimal" placeholder="Add an amount" aria-label="Amount saved"><button class="btn">Add</button></form><p class="dim sm" style="margin-top:8px">Use a minus sign if you took money out.</p>` : ''}</section>`; }).join('') || '<p class="empty">No goals yet.</p>'}</div>`;
+    return top('Goals', '<button class="btn main" data-act="new-goal">Add a goal</button>') + `<div class="cols">${goals().map(g => { const dn = gdone(g), s = g.target ? saved(g) : 0; return `<section class="panel goal"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><button class="tick" style="width:30px;height:30px" role="checkbox" aria-checked="${dn}" aria-label="Reached: ${esc(g.name)}" data-act="goal" data-id="${esc(g.id)}">${svg('check', 12)}</button><h3 style="flex:1">${esc(g.name)}</h3>${g.shared ? '' : `<button class="btn tiny" data-act="del" data-k="goal/${esc(g.id)}" aria-label="Delete ${esc(g.name)}">×</button>`}</div>${dn ? '<p class="dim" style="margin-top:10px">Summit reached.</p>' : ''}${g.target ? `<p class="num" style="margin-top:16px">${cash(s)} <span class="dim">of ${cash(g.target)}</span></p><div class="prog"><i style="width:${Math.min(100, s / g.target * 100)}%"></i></div><form class="row" style="margin-top:14px;flex-wrap:nowrap" data-form="save" data-id="${esc(g.id)}"><input name="amt" inputmode="decimal" placeholder="Amount" aria-label="Amount"><button class="btn">Add</button><button class="btn" value="out">Take out</button></form>` : ''}</section>`; }).join('') || '<p class="empty">No goals yet.</p>'}</div>`;
   }
 
   /* ---------- drawing ---------- */
@@ -416,7 +416,16 @@
 
   /* ---------- sheets ---------- */
   const sheet = $('#sheet'); let onSave = null;
-  function openSheet(html, save) { sheet.classList.remove('runpage'); delete sheet.dataset.run; sheet.innerHTML = html; onSave = save || null; if (!sheet.open) sheet.showModal(); }
+  /* every pop-up gets a bar with its title and a close button that stays put while the rest scrolls. Run pages bring their own (bare). */
+  function openSheet(html, save, bare) {
+    sheet.classList.remove('runpage'); delete sheet.dataset.run; sheet.innerHTML = html; onSave = save || null;
+    if (!bare) {
+      const bar = document.createElement('div'), h = sheet.querySelector('h2'); bar.className = 'sbar'; bar.innerHTML = '<button type="button" class="sx" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'; if (h) bar.prepend(h); sheet.prepend(bar);
+      const f = sheet.querySelector('.sbar + form input, .sbar + form select'); if (f) f.autofocus = true; else { bar.tabIndex = -1; bar.autofocus = true; } // otherwise the phone outlines the first row
+      if (!sheet.open) sheet.scrollTop = 0;
+    }
+    if (!sheet.open) sheet.showModal();
+  }
   const F = (l, n, v, a) => `<label>${l}<input name="${n}" value="${esc(v == null ? '' : v)}" ${a || ''}></label>`;
   const foot = (del) => `<div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="close">Cancel</button>${del ? `<button type="button" class="btn danger" style="margin-left:auto" data-act="sheet-del">Delete</button>` : ''}</div>`;
   let onDel = null;
@@ -454,7 +463,7 @@
     const row = (a, b, c, d) => `<tr class="${d || ''}"><td>${a}</td><td class="num">${b}</td><td class="num">${c}</td></tr>`;
     const seg = S.map(x => x[0] === 1 ? row(`<b>${++n}</b> ${esc(x[3])}${/min$|progression/.test(x[3]) ? ` <small class="dim">${len(x[1])}</small>` : ''}`, clock(x[2]), pace(x[1], x[2]), 'rep') : x[0] === 4 ? row(`${esc(x[3])} <small class="dim">${x[1]} m</small>${x[4] ? `<small class="onoff">100 m fast at ${clock(x[4])}, 100 m easy at ${clock(x[5])} /mi</small>` : ''}`, clock(x[2]), '', 'sc') : x[0] === 2 ? row('Recovery' + (x[1] > 40 ? ` <small>jog ${len(x[1])}</small>` : ''), clock(x[2]), '', 'rest') : row(x[0] ? 'Cool-down' : 'Warm-up', len(x[1]), pace(x[1], x[2]), 'rest'));
     const D = RunDetail.of(r, id), at = again ? sheet.scrollTop : 0; if (view) runPage = view; else if (!again) runPage = 'main';
-    openSheet(RunDetail.page({ id: esc(id), r, D, place: placeOf(r), view: runPage, unpack: RunMap.unpack, title: esc(q.name), sub: esc([spots.join(' and ') || r.at || '', q.side, fd(r.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })].filter(Boolean).join(' · ')), note: r.note ? esc(r.note) : '', from: r.log ? (r.src === 'log' ? 'From your practice log, day ' + r.log + '. No watch data.' : 'From your practice log, day ' + r.log + '.') : '', reps: seg.filter((_, i) => S[i][0] === 1 || S[i][0] === 4).slice(0, 6).join(''), all: seg.join(''), avgs }));
+    openSheet(RunDetail.page({ id: esc(id), r, D, place: placeOf(r), view: runPage, unpack: RunMap.unpack, title: esc(q.name), sub: esc([spots.join(' and ') || r.at || '', q.side, fd(r.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })].filter(Boolean).join(' · ')), note: r.note ? esc(r.note) : '', from: r.log ? (r.src === 'log' ? 'From your practice log, day ' + r.log + '. No watch data.' : 'From your practice log, day ' + r.log + '.') : '', reps: seg.filter((_, i) => S[i][0] === 1 || S[i][0] === 4).slice(0, 6).join(''), all: seg.join(''), avgs }), null, true);
     sheet.classList.add('runpage'); sheet.dataset.run = id; sheet.scrollTop = at; RunDetail.bind(sheet);
     if (!again) { const had = JSON.stringify(D); RunDetail.get(r, id).then(() => { if (sheet.open && sheet.dataset.run === id && JSON.stringify(RunDetail.of(r, id)) !== had) runView(id, true); }); }
   }
@@ -541,7 +550,7 @@
     if (kind === 'aikey') { const m = $('#aimsg'), k = v.aikey.trim(), cap = parseFloat(v.cap), o = {}; if (k && !/^sk-ant-[\w-]{20,}$/.test(k)) { m.textContent = 'That does not look like a Claude key.'; return; } if (!(cap > 0)) { m.textContent = 'The limit needs to be a number above 0.'; return; } if (k) o.key = k; o.cap = cap; m.textContent = 'Saving'; try { await DB.saveAi(o); settings(); render(); toast('Saved'); } catch (x) { m.textContent = PrivateData.explain(x); } return; }
     if (kind === 'omni') { const l = Parse.all(draft, ctx(), wall()); if (!l.length) return; const box = f.getBoundingClientRect(); draft = ''; $('#omni').value = ''; const to = commit(l); fly(describe(l[0])[0], to, box); }
     if (kind === 'sheet') { sheet.close(); onSave && onSave(v); }
-    if (kind === 'save') { const n = parseFloat(v.amt.replace(/[$,\s]/g, '')); if (!n) return; const k = 'save/' + f.dataset.id + '/' + uid(), g = goals().find(x => x.id === f.dataset.id); document.activeElement.blur(); A.put({ [k]: { amt: n, date: today() } }); toast((n > 0 ? 'Added ' : 'Took out ') + cash(Math.abs(n)), () => A.put({ [k]: null })); if (!gdone(g) && saved(g) >= g.target) ACT.goal({ id: g.id }); }
+    if (kind === 'save') { let n = parseFloat(v.amt.replace(/[$,\s]/g, '')); if (!n) return; if (e.submitter && e.submitter.value === 'out') n = -Math.abs(n); const k = 'save/' + f.dataset.id + '/' + uid(), g = goals().find(x => x.id === f.dataset.id); document.activeElement.blur(); A.put({ [k]: { amt: n, date: today() } }); toast((n > 0 ? 'Added ' : 'Took out ') + cash(Math.abs(n)), () => A.put({ [k]: null })); if (!gdone(g) && saved(g) >= g.target) ACT.goal({ id: g.id }); }
     if (kind === 'prefs') { const o = {}; if ((v.name || '').trim() !== (cfg('name') || '')) o['cfg/name'] = v.name.trim(); if (v.day) o['cfg/day'] = { date: today(), n: +v.day }; if (Object.keys(o).length) A.put(o); localStorage.setItem('asc.sky', v.sky); paint(); sheet.close(); toast('Saved'); }
     if (kind === 'key') { const m = $('#keymsg'); m.textContent = 'Checking'; try { await PrivateData.connect(v.key); m.textContent = 'Connected. Loading your data.'; await DB.sync(); if (sheet.open) sheet.close(); render(true); } catch (x) { m.textContent = PrivateData.explain(x); } }
   });
