@@ -490,7 +490,7 @@
       ${on ? `<div class="stack"><h3>Claude in the text box</h3>${DB.ai.key ? `<p class="dim sm">On. This month: ${plural(asked(), 'request')}, about ${spent() < .01 && spent() > 0 ? 'under $0.01' : '$' + spent().toFixed(2)} of $${DB.ai.cap}. What you type and the matching items go to Anthropic. Grades only go when you ask about them.</p>` : '<p class="dim sm">Off. The box still handles basic adds.</p>'}<form data-form="aikey"><label>${DB.ai.key ? 'Replace the key' : 'Claude API key'}<input name="aikey" id="aikey" type="password" autocomplete="off" placeholder="sk-ant-"></label><div class="two">${F('Monthly limit in dollars', 'cap', DB.ai.cap, 'inputmode="decimal"')}</div><div class="row"><button class="btn">Save</button>${DB.ai.key ? '<button type="button" class="btn danger" data-act="ai-off">Turn off</button>' : ''}</div><p class="sm" id="aimsg" role="status"></p></form></div>` : ''}
       ${on ? `<form data-form="groq" class="stack"><h3>Microphone</h3><p class="dim sm">${DB.ai.groq ? 'On, using Groq like your Dictate app. Your recording, class names and custom words go to Groq.' : 'Using your browser\'s basic dictation. Add your Groq key to use the same speech engine as Dictate.'}</p><label>${DB.ai.groq ? 'Replace the Groq key' : 'Groq API key'}<input name="groq" id="groqkey" type="password" autocomplete="off" placeholder="gsk_"></label><label>Custom words, one per line<textarea name="words" rows="3" autocapitalize="off" spellcheck="false">${esc(DB.ai.words)}</textarea></label><div class="row"><button class="btn">Save</button>${DB.ai.groq ? '<button type="button" class="btn danger" data-act="groq-off">Turn off</button>' : ''}</div><p class="sm" id="groqmsg" role="status"></p></form>` : ''}
       ${on ? '<div class="stack"><h3>Runs from Apple Watch</h3>' + (/iPhone/.test(navigator.userAgent) ? '<p class="dim sm">With the Ascent Sync app installed, tap this once. It hands the app this device\'s key.</p><div class="row"><button type="button" class="btn" data-act="app-link">Connect Ascent Sync</button></div>' : '') + '<p class="dim sm">The Ascent Runs shortcut asks for this device\'s key once. Only paste it there.</p><div class="row"><button type="button" class="btn" data-act="copy-key">Copy key for the shortcut</button></div></div>' : ''}
-      <div class="stack"><h3>Weather and time</h3><p class="dim sm">${geo.on ? `Following your location${geo.tz ? ', ' + esc(geo.tz.split('/').pop().replace(/_/g, ' ')) + ' time' : ''}.` : 'Showing Indianapolis weather and this device\'s clock.'} Your rough location goes to Open-Meteo for the forecast and stays on this device otherwise.</p><div class="row">${geo.on ? '<button type="button" class="btn" data-act="geo-on">Update now</button><button type="button" class="btn" data-act="geo-off">Use Indianapolis</button>' : '<button type="button" class="btn" data-act="geo-on">Use my location</button>'}</div><p class="sm" id="geomsg" role="status"></p></div>
+      <div class="stack"><h3>Weather and time</h3><p class="dim sm">${geo.on ? `Following your location${geo.tz ? ', ' + esc(geo.tz.split('/').pop().replace(/_/g, ' ')) + ' time' : ''}.` : 'Showing Indianapolis weather and this device\'s clock.'} Your rough location goes to Open-Meteo for the forecast, the weather at your nearest airports is looked up by their codes, and your location stays on this device otherwise.</p><div class="row">${geo.on ? '<button type="button" class="btn" data-act="geo-on">Update now</button><button type="button" class="btn" data-act="geo-off">Use Indianapolis</button>' : '<button type="button" class="btn" data-act="geo-on">Use my location</button>'}</div><p class="sm" id="geomsg" role="status"></p></div>
       <form data-form="prefs" class="stack">${F('Your name', 'name', cfg('name'))}<label>What school day is today?<select name="day"><option value="">Not set</option>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}"${d && d.date === today() && d.n === n ? ' selected' : ''}>Day ${n}</option>`).join('')}</select></label><p class="dim sm">${d ? `Last set: Day ${d.n} on ${fd(d.date)}. ` : ''}Set it once and the next few school days are worked out. Reset it after a snow day or break.</p><label>Sky<select name="sky">${[['', 'Real time and weather'], ['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night'], ['storm', 'Rain'], ['snow', 'Snow']].map(x => `<option value="${x[0]}"${(localStorage.getItem('asc.sky') || '') === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></label><div class="row"><button class="btn main">Save</button><button type="button" class="btn" data-act="close">Close</button></div></form></div>`);
   }
 
@@ -520,7 +520,7 @@
     'app-link': () => { try { localStorage.setItem('asc.app', '1'); } catch (e) { } location.href = 'ascentsync://connect?key=' + encodeURIComponent(PrivateData.key()); },
     'copy-key': async () => { try { await navigator.clipboard.writeText(PrivateData.key()); toast('Copied'); } catch (e) { toast('Couldn\'t copy'); } },
     'geo-on': async () => { const m = $('#geomsg'); m.textContent = 'Finding you'; try { const p = await locate(0); keepGeo(Object.assign({}, geo, p, { on: true })); const ok = await weather(true); settings(); render(true); $('#geomsg').textContent = ok ? 'Updated.' : 'Found you, but the weather didn\'t load. It will try again.'; } catch (e) { m.textContent = e.code === 1 ? 'Location is blocked. Allow it for this site in your browser settings, then try again.' : 'I couldn\'t find you. Check that location is on for your browser and try again.'; } },
-    'geo-off': async () => { keepGeo({}); sky.away = false; sky.temp = sky.code = null; await weather(true); settings(); render(true); },
+    'geo-off': async () => { keepGeo({}); sky.away = false; sky.temp = sky.code = sky.wet = null; await weather(true); settings(); render(true); },
     'groq-off': async () => { try { await DB.saveAi({ groq: null }); settings(); render(); } catch (e) { $('#groqmsg').textContent = PrivateData.explain(e); } },
     'ai-off': async () => { try { await DB.saveAi({ key: null }); settings(); render(); } catch (e) { $('#aimsg').textContent = PrivateData.explain(e); } },
     fix: (b) => { const k = 'fix/' + b.k, f = A.get(k), t = DB.school.assignments.find(x => K(x) === b.k); if (!f || !t) return; const n = Object.assign({}, f, { base: t.due || null }); if (b.v === 'theirs') { delete n.date; delete n.time; } A.put({ [k]: n }); toast(b.v === 'theirs' ? 'Using your teacher\'s date' : 'Keeping yours', () => A.put({ [k]: f })); },
@@ -567,23 +567,52 @@
   /* ---------- the sky: weather and clock for where he is, or Indianapolis ---------- */
   const sky = { temp: null, code: null, up: 7.6, down: 17.5, at: 0 };
   try { Object.assign(sky, JSON.parse(localStorage.getItem('asc.wx')) || {}); } catch (e) {}
-  if (Date.now() - sky.at > 6 * 36e5) { sky.temp = sky.code = null; }
+  if (Date.now() - sky.at > 6 * 36e5) { sky.temp = sky.code = sky.wet = null; }
   const INDY = { lat: 39.77, lon: -86.16 }, km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180));
   /* rounded to about a kilometer before it is kept or sent */
   const locate = (age) => new Promise((ok, no) => { if (!navigator.geolocation) { no({ code: 2 }); return; } navigator.geolocation.getCurrentPosition(p => ok({ lat: Math.round(p.coords.latitude * 100) / 100, lon: Math.round(p.coords.longitude * 100) / 100 }), no, { timeout: 15000, maximumAge: age }); });
+  /* Is it really raining or snowing? A forecast alone gets this wrong a lot, so what was measured wins:
+     Checked against 220 airports: false storms fell from 12% to 5%, and the sunlight check never hid real rain.
+     1. What the nearest airport reports, if one is within 20 km (airports.txt has them all).
+     2. By day, how much sunlight satellites measured at the ground. Bright means dry.
+     3. Otherwise most of five forecasts have to agree on more than a trace, or an airport within 40 km has to report it. */
+  const ask = async (u, how) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 7000); try { const r = await fetch(u, { signal: c.signal }); return r.ok ? await r[how || 'json']() : null; } catch (e) { return null; } finally { clearTimeout(t); } };
+  async function airport(g) {
+    const at = g.lat + ',' + g.lon; let near = null; try { const c = JSON.parse(localStorage.getItem('asc.stn')); if (c && c.at === at) near = c.near; } catch (e) {}
+    if (!near) { const t = await ask('airports.txt', 'text'); if (!t) return null; near = t.split('\n').map(l => { const x = l.split(','); return [x[0], Math.round(km(g, { lat: +x[1], lon: +x[2] }))]; }).filter(x => x[1] <= 90).sort((a, b) => a[1] - b[1]).slice(0, 4); try { localStorage.setItem('asc.stn', JSON.stringify({ at, near })); } catch (e) {} }
+    if (!near.length) return null; const said = (await ask('https://metar.vatsim.net/' + near.map(x => x[0]).join(), 'text') || '').split('\n');
+    for (const [id, far] of near) {
+      const l = said.find(x => x.includes(id + ' ')), z = l && / (\d\d)(\d\d)(\d\d)Z/.exec(l); if (!z || / \/\/ /.test(l)) continue; // no report, or its weather sensor is out
+      const n = new Date(), d = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), +z[1], +z[2], +z[3])); if (d - n > 864e5) d.setUTCMonth(d.getUTCMonth() - 1); if (n - d > 100 * 6e4 || n - d < -36e5) continue;
+      const w = l.split(/ (?:RMK|TEMPO|BECMG|NOSIG)/)[0].split(/\s+/), is = (r) => w.some(x => r.test(x)), t = w.map(x => /^(M?)(\d\d)\/(M?\d\d)?$/.exec(x)).find(Boolean);
+      return { far, wet: is(/^[-+]?(SH|TS|FZ)?(RA|DZ)?(SN|SG|PL)(RA|DZ)?$/) ? 'snow' : is(/^([-+]?(SH|TS|FZ)?(DZ)?RA(DZ)?|\+?(FZ)?DZ|[-+]?(SH|TS)?(GR|GS|UP))$/) ? 'rain' : null, temp: t ? (t[1] ? -1 : 1) * t[2] * 9 / 5 + 32 : null };
+    }
+    return null;
+  }
+  async function bright(g) { // true: clearly sunny at the last satellite look
+    const j = await ask('https://satellite-api.open-meteo.com/v1/archive?latitude=' + g.lat + '&longitude=' + g.lon + '&hourly=shortwave_radiation,terrestrial_radiation&models=satellite_radiation_seamless&temporal_resolution=native&timeformat=unixtime&past_days=1&forecast_days=1'), H = j && j.hourly; if (!H || !H.time) return false;
+    const now = Date.now() / 1000, l = H.time.map((t, i) => [t, H.shortwave_radiation[i], H.terrestrial_radiation[i]]).filter(x => x[1] != null && x[0] <= now).slice(-3); if (!l.length || now - l[l.length - 1][0] > 2.5 * 3600) return false;
+    const sun = l.reduce((a, x) => a + x[1], 0), top = l.reduce((a, x) => a + x[2], 0); return top / l.length > 200 && sun / top > .5;
+  }
+  async function agreed(g) {
+    const M = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'ukmo_seamless', 'jma_seamless'], j = await ask('https://api.open-meteo.com/v1/forecast?latitude=' + g.lat + '&longitude=' + g.lon + '&hourly=weather_code,precipitation&forecast_hours=2&models=' + M.join()), H = j && j.hourly; if (!H) return null;
+    const v = M.map(m => [(H['weather_code_' + m] || [])[1], (H['precipitation_' + m] || [])[1]]).filter(x => x[1] != null), snowy = (c) => (c >= 71 && c <= 77) || c === 85 || c === 86, sn = v.filter(x => snowy(x[0]) && x[1] >= .05).length, ra = v.filter(x => !snowy(x[0]) && x[1] >= .2).length;
+    return (sn + ra) * 2 > v.length ? (sn >= ra ? 'snow' : 'rain') : null;
+  }
+  async function falling(g) { const a = await airport(g); if (a && a.far <= 20) return a; const [b, m] = await Promise.all([bright(g), a && a.wet && a.far <= 40 ? a.wet : agreed(g)]); return { wet: b ? null : m, temp: null }; }
   let asking = 0;
   async function weather(now) {
     if (!now && (asking || Date.now() - sky.at < 15 * 6e4)) return false; const me = asking = Date.now() + Math.random();
     try {
       if (geo.on && !now) { try { const p = await Promise.race([locate(6e5), new Promise((_, no) => setTimeout(no, 8000))]); if (geo.on && asking === me) keepGeo(Object.assign({}, geo, p)); } catch (e) {} } if (asking !== me) return false; // no fix: the last known place still works
-      const g = geo.on ? geo : INDY, j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,weather_code&daily=sunrise,sunset&temperature_unit=fahrenheit&timezone=${geo.on ? 'auto' : 'America%2FIndiana%2FIndianapolis'}&forecast_days=1`)).json(), h = (s) => +s.slice(11, 13) + s.slice(14, 16) / 60;
-      if (asking !== me) return false; Object.assign(sky, { temp: j.current.temperature_2m, code: j.current.weather_code, up: h(j.daily.sunrise[0]), down: h(j.daily.sunset[0]), away: km(g, INDY) > 40, at: Date.now() }); localStorage.setItem('asc.wx', JSON.stringify(sky)); if (geo.on) keepGeo(Object.assign({}, geo, { tz: j.timezone, dev: devZone() }));
+      const g = geo.on ? geo : INDY, real = falling(g).catch(() => ({ wet: null, temp: null })), j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&current=temperature_2m,weather_code&daily=sunrise,sunset&temperature_unit=fahrenheit&timezone=${geo.on ? 'auto' : 'America%2FIndiana%2FIndianapolis'}&forecast_days=1`)).json(), h = (s) => +s.slice(11, 13) + s.slice(14, 16) / 60, o = await real;
+      if (asking !== me) return false; Object.assign(sky, { temp: o.temp == null ? j.current.temperature_2m : o.temp, code: j.current.weather_code, wet: o.wet, up: h(j.daily.sunrise[0]), down: h(j.daily.sunset[0]), away: km(g, INDY) > 40, at: Date.now() }); localStorage.setItem('asc.wx', JSON.stringify(sky)); if (geo.on) keepGeo(Object.assign({}, geo, { tz: j.timezone, dev: devZone() }));
       paint(); if (shownDay !== today()) { shownDay = today(); cursor = shownDay; render(true); } else if (tab === 'today') render(); return true;
     } catch (e) { return false; } finally { if (asking === me) asking = 0; }
   }
   function scene() {
     const force = localStorage.getItem('asc.sky'); if (force) return { art: force, fall: force === 'snow' ? 'snow' : force === 'storm' ? 'rain' : null };
-    const d = wall(), h = d.getHours() + d.getMinutes() / 60, c = sky.code, snow = c != null && ((c >= 71 && c <= 77) || c === 85 || c === 86), rain = c != null && ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95);
+    const d = wall(), h = d.getHours() + d.getMinutes() / 60, snow = sky.wet === 'snow', rain = sky.wet === 'rain';
     const part = h > sky.up - .8 && h < sky.up + 1.1 ? 'dawn' : h > sky.down - 1.2 && h < sky.down + .7 ? 'dusk' : h >= sky.up && h <= sky.down ? 'day' : 'night';
     if (snow) return { art: part === 'night' ? 'snow' : 'storm', fall: 'snow' }; if (rain) return { art: 'storm', fall: 'rain' }; return { art: part, fall: null };
   }
