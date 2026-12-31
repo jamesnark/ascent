@@ -322,7 +322,7 @@
     const onMap = tab === 'train'; document.body.classList.toggle('deep', tab !== 'today' && !onMap); document.body.classList.toggle('train', onMap); tint();
     $('#nav').innerHTML = TABS.map(([id, l]) => `<button data-act="go" data-v="${id}" ${id === tab ? 'aria-current="page"' : ''}>${svg(id)}${l}</button>`).join('') + `<button class="set" data-act="settings">${svg('settings')}Settings</button>`;
     if (keepOmni) { const o = $('#omni'); if (o) { o.focus({ preventScroll: true }); o.setSelectionRange(...sel); } } else if (mark) { const e = view.querySelector(mark); if (e) e.focus({ preventScroll: true }); }
-    if (tab === 'today') { guess(); micLook(); } else if (Voice.state === 'live') Voice.cancel(); if (tab === 'train' && $('#map')) RunMap.mount($('#map'), DB.map, everyRun().filter(r => !apart(r) || r.id === pickRun), pickRun, mapView());
+    if (tab === 'today') { guess(); micLook(); } else if (Voice.state === 'live') Voice.cancel(); if (tab === 'train' && $('#map')) RunMap.mount($('#map'), DB.map, everyRun().filter(r => !apart(r) || r.id === pickRun).map(r => { const c = courseOf(r); return c ? Object.assign({}, r, { rt: c.l, bk: null }) : r; }), pickRun, mapView());
   }
   const go = (t) => { tab = t; pickRun = null; pickDay = null; history.replaceState(null, '', '#' + t); render(true); scrollTo(0, 0); };
   view.addEventListener('focusout', () => setTimeout(() => { if (waiting) render(); }, 60));
@@ -439,8 +439,12 @@
   let runPage = 'main', mainAt = 0;
   /* where a run without GPS happened: the usual streets of its named route, or a pin on its place. Extra places live in private data as cfg/venues: [{ n, lat, lon }] */
   const venues = () => ((DB.map && DB.map.places) || []).concat(cfg('venues', []));
+  /* the course a race was on. Private data: cfg/courses { id: { n, s, l: packed line, lap } }, and run.course = id */
+  const courseOf = (r) => (!r.rt && r.course && cfg('courses', {})[r.course]) || null;
   function placeOf(r) {
-    if (r.rt) return null; const t = DB.map && (r.on || []).map(i => DB.map.routes.find(q => q.id === i)).find(Boolean);
+    if (r.rt) return null; const c = courseOf(r), m = r.race && r.race.m;
+    if (c) { const laps = c.lap && m ? Math.round(m / 400) : 0; return { name: esc(c.n), line: true, real: true, lap: !!c.lap, say: esc(c.lap ? (laps ? laps + (laps === 1 ? ' lap' : ' laps') + (/relay/i.test((r.race || {}).e || '') ? ', your leg' : '') : 'Track') : c.s + (m && m < 4900 ? '. You raced a ' + m / 1000 + 'K on part of it' : '')), P: RunMap.unpack(c.l).map(p => [p[0], p[1], null]) }; }
+    const t = DB.map && (r.on || []).map(i => DB.map.routes.find(q => q.id === i)).find(Boolean);
     if (t) return { name: esc(t.name), line: true, P: t.l.flatMap(l => RunMap.unpack(l).map((p, i) => [p[0], p[1], null, i === 0])) };
     const v = r.at && venues().find(p => p.n === r.at); return v ? { name: esc(v.n), P: [[v.lat, v.lon, null]] } : null;
   }
@@ -469,7 +473,7 @@
   }
   function runSheet(id, kind) {
     const r = id ? A.get('run/' + id) : { date: today(), mi: '', sec: null, note: '', kind }; if (!r) return; const k = 'run/' + (id || uid()); onDel = () => { A.put({ [k]: null }); pickRun = null; toast('Deleted', () => A.put({ [k]: r })); };
-    openSheet(`<form data-form="sheet"><h2>${id ? 'Edit run' : 'Log a run'}</h2>${F('Day', 'date', r.date, 'type="date" required')}<div class="two">${F('Miles', 'mi', r.mi, 'inputmode="decimal"')}${F('Time', 'time', r.sec ? clock(r.sec) : '', 'placeholder="38:20" pattern="\\d{1,3}(:\\d{2}){1,2}" title="Like 38:20 or 1:20:04"')}</div>${F('Workout', 'wt', wtag(r), 'placeholder="6 x 400 m, then 2 x 200 m"')}<label>Label<select name="kind"><option value="">Automatic</option>${Object.keys(KINDS).map(k => `<option value="${k}"${r.kind === k ? ' selected' : ''}>${KINDS[k]}</option>`).join('')}</select></label>${r.rt ? '' : `<label>Place<select name="at"><option value="">Not set</option>${[...new Set(venues().map(p => p.n).concat(r.at || []))].map(n => `<option${r.at === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`}<label>Notes<textarea name="note" rows="3" placeholder="6 x 400, legs felt heavy">${esc(r.note)}</textarea></label>${foot(id)}</form>`, (f) => A.put({ [k]: Object.assign({}, r, { date: f.date, mi: parseFloat(f.mi) || null, sec: f.time ? Parse.secs(f.time) : null, note: f.note.trim(), slow: undefined }, f.at || r.at ? { at: 'at' in f ? f.at || undefined : r.at } : {}, f.kind || r.kind ? { kind: f.kind || null } : {}, f.wt.trim() || r.w ? { w: Object.assign({}, r.w, { t: f.wt.trim() }) } : {}) }));
+    openSheet(`<form data-form="sheet"><h2>${id ? 'Edit run' : 'Log a run'}</h2>${F('Day', 'date', r.date, 'type="date" required')}<div class="two">${F('Miles', 'mi', r.mi, 'inputmode="decimal"')}${F('Time', 'time', r.sec ? clock(r.sec) : '', 'placeholder="38:20" pattern="\\d{1,3}(:\\d{2}){1,2}" title="Like 38:20 or 1:20:04"')}</div>${F('Workout', 'wt', wtag(r), 'placeholder="6 x 400 m, then 2 x 200 m"')}<label>Label<select name="kind"><option value="">Automatic</option>${Object.keys(KINDS).map(k => `<option value="${k}"${r.kind === k ? ' selected' : ''}>${KINDS[k]}</option>`).join('')}</select></label>${r.rt ? '' : `<label>Place<select name="at"><option value="">Not set</option>${[...new Set(venues().map(p => p.n).concat(r.at || []))].map(n => `<option${r.at === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`}<label>Notes<textarea name="note" rows="3" placeholder="6 x 400, legs felt heavy">${esc(r.note)}</textarea></label>${foot(id)}</form>`, (f) => A.put({ [k]: Object.assign({}, r, { date: f.date, mi: parseFloat(f.mi) || null, sec: f.time ? Parse.secs(f.time) : null, note: f.note.trim(), slow: undefined }, f.at || r.at ? { at: 'at' in f ? f.at || undefined : r.at, course: 'at' in f && (f.at || '') !== (r.at || '') ? undefined : r.course } : {}, f.kind || r.kind ? { kind: f.kind || null } : {}, f.wt.trim() || r.w ? { w: Object.assign({}, r.w, { t: f.wt.trim() }) } : {}) }));
   }
   function settings() {
     const on = PrivateData.hasKey(), d = cfg('day'), S = DB.school;

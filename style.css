@@ -222,3 +222,4 @@ dialog.runpage::before{content:"";display:block;position:sticky;top:0;height:var
 @media (prefers-reduced-transparency:reduce){.runpage .card:not(.grid),.runpage .card.grid .st,.runpage .tile{background:#1a1d36;-webkit-backdrop-filter:none;backdrop-filter:none} .runpage .rbar:not(.top),.runpage .rtop{background:#090b1c}}
 .runpage .ch{color:#ff9a9d} .runpage .cp{color:#84d8ff} .runpage .cw{color:#cbb6ff} .runpage .cf{color:#ffb56e} .runpage .gr[data-k=hr] p b{color:#ff8c90}
 .runpage .st i{white-space:nowrap}
+.rmap .on.slim{stroke-width:3} .rmap .under.slim{stroke-width:6}
