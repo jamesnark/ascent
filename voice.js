@@ -58,6 +58,6 @@ Rules:
   function shut(j) { clearInterval(j.meter); clearTimeout(j.cap); if (j.stream) j.stream.getTracks().forEach(t => t.stop()); if (j.ac && j.ac.state !== 'closed') j.ac.close().catch(() => {}); }
   function stop() { if (job && job.rec && job.rec.state !== 'inactive') job.rec.stop(); else if (job && state === 'live') cancel(); }
   function cancel() { const j = job; job = null; if (j) { shut(j); set('off'); } }
-  const explain = (e) => ({ denied: 'The mic is blocked. Allow it for this site in your browser settings.', nomic: 'I can\'t find a microphone.', offline: 'I can\'t reach Groq right now.', badkey: 'Groq didn\'t accept the key. Check it in Settings.', busy: 'Groq is at its limit. Try again in a minute.' })[e.code] || 'Groq had a problem. Try again.';
+  const explain = (e) => ({ denied: 'The mic is blocked. Allow it for this site in your browser settings.', nomic: 'No microphone found.', offline: 'Groq can\'t be reached right now.', badkey: 'Groq didn\'t accept the key. Check it in Settings.', busy: 'Groq is at its limit. Try again in a minute.' })[e.code] || 'Groq had a problem. Try again.';
   return { can, start, stop, cancel, explain, get state() { return state; }, watch: (f) => { tell = f; } };
 })();
