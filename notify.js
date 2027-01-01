@@ -20,7 +20,7 @@ const Notify = (() => {
   const quietAt = (q, m) => { if (!q.on || q.from === q.to) return false; const a = mins(q.from), b = mins(q.to); return a < b ? m >= a && m < b : m >= a || m < b; };
 
   function plan(now) {
-    const { add, today, dayItems, ft, ch, hdone } = env, C = choices(), tz = zone(), out = [], t0 = today(), put = (id, at, title, body, url) => { if (at > now + 4000) out.push({ id: id + '@' + at, at, title, body: body || '', url: './#' + url }); };
+    const { add, dayItems, ft, ch, hdone } = env, C = choices(), tz = zone(), out = [], t0 = env.ymdIn(now, tz), put = (id, at, title, body, url) => { if (at > now + 4000) out.push({ id: id + '@' + at, at, title, body: body || '', url: './#' + url }); };
     const names = (l, n) => l.slice(0, n).join(', ') + (l.length > n ? ' and ' + (l.length - n) + ' more' : ''), things = (n) => n + (n === 1 ? ' thing' : ' things');
     for (let i = 0; i < 22; i++) {
       const d = add(t0, i), it = dayItems(d).filter(x => !x.done);
