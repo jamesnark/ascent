@@ -54,7 +54,8 @@ const Parse = (() => {
       let a = (dayIndex(m[2]) - now.getDay() + 7) % 7 || 7; if (m[1] && a < 7 && dayIndex(m[2]) > now.getDay()) a += 7; o.date = ymd(plus(now, a)); cut();
     } else if ((m = s.match(/\bnext week\b/i))) { o.date = ymd(plus(now, 7)); cut(); }
     if (o.rep && !o.date) for (let i = 0; i < 7; i++) { const d = plus(now, i); if (o.rep.includes(d.getDay())) { o.date = ymd(d); break; } }
-    if (o.time && !o.date) o.date = ymd(now);
+    if (!o.date && /\bthis (morning|afternoon|evening)\b/i.test(s)) o.date = ymd(now);
+    if (o.time && !o.date) { o.date = ymd(now); o.noday = true; } // a time but no day: the app asks which day
     return Object.assign(o, { rest: s });
   }
   const secs = (t) => t.split(':').reduce((a, b) => a * 60 + +b, 0);
@@ -94,7 +95,7 @@ const Parse = (() => {
     let title = s.replace(/\bdue\b/ig, ' ').replace(/\s+/g, ' ').replace(/\s+(at|on|by|for|every|from)$/i, '').replace(/^[\s,.-]+|[\s,.-]+$/g, '');
     if (title.replace(/[^a-z0-9]/ig, '').length < 2) return { type: 'fragment', w };
     title = title.replace(/^(?:an?|my) (?=\w)/i, ''); title = title.charAt(0).toUpperCase() + title.slice(1);
-    return { type, title, cls: cls || null, kind, date: w.date, time: w.time, dur: w.dur, rep: w.rep, dates: w.dates };
+    return { type, title, cls: cls || null, kind, date: w.date, time: w.time, dur: w.dur, rep: w.rep, dates: w.dates, noday: w.noday || !w.date };
   }
   /* ctx: {classes, alias}. Returns a list, one entry per thing said. */
   function all(text, ctx, now) {
@@ -102,7 +103,7 @@ const Parse = (() => {
     const whole = special(text.trim(), now); if (whole) return [whole];
     text.replace(new RegExp('(' + DAYWORD + '),\\s*(?=' + DAYWORD + ')', 'ig'), '$1 and ').split(/\s*(?:[,;\n]|(?<!\bch)\.\s|\bthen\b|\band also\b|\band (?=(?:i |remind|call |email |text |finish |study |read |do |go |gym|lift|buy |get |clean |write |practice|run ))|\band (?=(?:an? |my )?[a-z ]{0,24}\b(?:test|quiz|exam|essay|project|homework)\b))\s*/i).filter(x => x && x.trim().length > 1).forEach(p => {
       const r = one(p, ctx, now), last = out[out.length - 1];
-      if (r.type === 'fragment') { if (last && 'title' in last) ['date', 'time', 'dur', 'rep'].forEach(k => { if (r.w[k]) last[k] = r.w[k]; }); return; }
+      if (r.type === 'fragment') { if (last && 'title' in last) ['date', 'time', 'dur', 'rep'].forEach(k => { if (r.w[k] && !(k === 'date' && r.w.noday && !last.noday)) last[k] = r.w[k]; }); if (r.w.date && !r.w.noday) last.noday = false; return; }
       const ds = r.dates; delete r.dates;
       if (ds) ds.forEach(d => out.push(Object.assign({}, r, { date: d }))); else out.push(r);
     });

@@ -231,3 +231,7 @@ dialog.runpage::before{content:"";display:block;position:sticky;top:0;height:var
 *{touch-action:manipulation}
 #view,#nav,button,.btn,.seg,.chips,h1,h2,h3,label,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none} input,textarea,#view .ai{-webkit-user-select:text;user-select:text}
 .goal h3{line-height:30px}
+
+/* which day? shown for 10 seconds after adding something without a date */
+.guess .dayask{display:block;position:relative;overflow:hidden;width:100%;padding:14px 18px 16px;border-radius:20px;background:rgba(13,16,34,.8);border-color:rgba(255,178,122,.45)} .guess .dayask .dq,.guess .dayask .dr{background:none;border:0;padding:0;border-radius:0;-webkit-backdrop-filter:none;backdrop-filter:none;width:100%} .guess .dayask .dq{display:block} .guess .dayask .dq+.dq{margin-top:14px} .dayask p{margin:0 0 9px;overflow-wrap:anywhere} .guess .dayask .dr{display:flex;gap:8px;flex-wrap:wrap;align-items:center} .omni .dayask .btn{padding:8px 15px} .omni .dayask input{width:auto;flex:1 1 150px;min-height:44px;padding:8px 12px;font-size:16px;background:rgba(255,255,255,.08);border:1px solid var(--faint);border-radius:12px}
+.dayask .dt{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--ac);transform-origin:left;animation:dayleft 10s linear forwards} @keyframes dayleft{to{transform:scaleX(0)}}

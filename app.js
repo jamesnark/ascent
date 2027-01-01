@@ -334,14 +334,35 @@
   function describe(r) {
     if (r.type === 'run') return ['Run', [r.mi ? r.mi + ' mi' : null, r.sec ? clock(r.sec) : null, r.sec && r.mi ? clock(r.sec / r.mi) + ' /mi' : null, r.date !== today() ? ago(r.date) : null, r.note].filter(Boolean).join(' · ')];
     if (r.type === 'reps') return ['Workout notes', r.note]; if (r.type === 'lift') return [r.name, `${r.sets} x ${r.reps}${r.wt ? ' at ' + r.wt + ' lb' : ''}`]; if (r.type === 'save') return ['Saved', cash(r.amt)];
-    return [r.title, [r.cls, r.rep ? REP(r.rep) : r.date ? ago(r.date) : r.type === 'task' ? 'no day' : null, ft(r.time), r.dur ? r.dur + ' min' : null].filter(Boolean).join(' · ')];
+    return [r.title, [r.cls, r.rep ? REP(r.rep) : r.date && !r.noday ? ago(r.date) : r.type === 'task' || r.noday ? 'no date' : null, ft(r.time), r.dur ? r.dur + ' min' : null].filter(Boolean).join(' · ')];
   }
-  function guess() { const g = $('#guess'); if (!g) return; if (DB.ai.key) { g.innerHTML = card(); return; } g.innerHTML = draft.trim().length < 3 ? '' : Parse.all(draft, ctx(), wall()).map(r => { const [a, b] = describe(r); return `<div><b>${esc(a)}</b><span class="dim">${esc(b)}</span></div>`; }).join(''); }
+  /* no date given: it is already saved without one, and this offers a day for 10 seconds. Picking a date pauses the clock. */
+  const WAIT = 10000; let dayAsk = null, dayTimer = 0;
+  const waitName = (x) => x.title + ([x.time ? ft(x.time) : null, x.note].filter(Boolean).length ? ' (' + [x.time ? ft(x.time) : null, x.note].filter(Boolean).join(', ') + ')' : '');
+  const dayClock = () => { clearTimeout(dayTimer); if (!dayAsk) return; dayAsk.end = Date.now() + WAIT; dayTimer = setTimeout(() => { if (dayAsk && !dayAsk.pick) { dayAsk = null; guess(); } }, WAIT); };
+  const askDay = (items) => { clearTimeout(dayTimer); dayAsk = items && items.length ? { items: items.slice(0, 6), pick: null } : null; dayClock(); };
+  const dayDrop = (items) => { const gone = (items || []).filter(x => A.get('event/' + x.id)); if (gone.length) A.put(Object.fromEntries(gone.map(x => ['event/' + x.id, null]))); askDay(null); };
+  function setDay(id, date) {
+    const x = dayAsk && dayAsk.items.find(i => i.id === id); if (!x) return; const t = hub.tasks.find(i => i.id === id);
+    dayAsk.items = dayAsk.items.filter(i => i !== x); dayAsk.pick = null; if (!dayAsk.items.length) askDay(null); else dayClock();
+    if (date && t) {
+      if (x.line) { const l = x.line[2]; l[l.length - 1] = ago(date) + (x.time && !l.includes(ft(x.time)) ? ' ' + ft(x.time) : ''); }
+      if (x.event) { const e = { title: x.title, date, time: x.time || null, dur: x.dur || null, rep: null }; if (x.note) e.note = x.note; A.put({ ['event/' + id]: e }); hub.edit({ op: 'del', id }); }
+      else hub.edit({ op: 'upd', t: { id, title: x.title, due: iso(date, x.time) } });
+    }
+    render(true);
+  }
+  function dayCard() {
+    if (!dayAsk) return ''; const many = dayAsk.items.length > 1;
+    return `<div class="dayask" role="group" aria-label="Pick a day">${dayAsk.items.map(x => `<div class="dq"><p>${many ? '' : '<span class="dim">When is</span> '}<b>${esc(x.title)}</b>${many ? '' : '<span class="dim">?</span>'}</p>${dayAsk.pick === x.id ? `<div class="dr"><input type="date" id="dayin" aria-label="Date" value="${dayAsk.val}"><button class="btn tiny main" data-act="day-set" data-id="${x.id}">Set</button><button class="btn tiny" data-act="day-none" data-id="${x.id}">No date</button></div>` : `<div class="dr"><button class="btn tiny" data-act="day-today" data-id="${x.id}">Today</button><button class="btn tiny" data-act="day-pick" data-id="${x.id}">Pick a date</button><button class="btn tiny" data-act="day-none" data-id="${x.id}">No date</button></div>`}</div>`).join('')}${dayAsk.pick ? '' : `<i class="dt" style="animation-delay:-${Math.max(0, WAIT - (dayAsk.end - Date.now()))}ms"></i>`}</div>`;
+  }
+  function guess() { const g = $('#guess'); if (!g) return; if (DB.ai.key) { g.innerHTML = dayCard() + card(); return; } g.innerHTML = dayCard() + (draft.trim().length < 3 ? '' : Parse.all(draft, ctx(), wall()).map(r => { const [a, b] = describe(r); return `<div><b>${esc(a)}</b><span class="dim">${esc(b)}</span></div>`; }).join('')); }
   const iso = (date, time) => date ? date + 'T' + (time || '23:59') : null;
   function commit(list) {
-    const undoA = {}, undoH = [], put = {}, hops = []; let to = null;
+    const undoA = {}, undoH = [], put = {}, hops = [], undated = []; let to = null;
     for (const r of list) {
       const id = uid(); let k = null, v = null;
+      if (r.noday && (r.type === 'task' || r.type === 'event')) { const x = { id, title: r.title, time: r.time, dur: r.dur, event: r.type === 'event' }, t = { id, title: waitName(x), cls: r.cls, due: null, kind: r.kind, created: new Date().toISOString() }; if (r.dur) t.dur = r.dur; if (hub.dismissed[K(t)]) hops.push({ op: 'undis', k: K(t) }); hops.push({ op: 'add', t }); undoH.push({ op: 'del', id }); undated.push(x); continue; }
       if (r.type === 'task') { const t = { id, title: r.title, cls: r.cls, due: iso(r.date, r.time), kind: r.kind, created: new Date().toISOString() }; if (r.dur) t.dur = r.dur; if (hub.dismissed[K(t)]) hops.push({ op: 'undis', k: K(t) }); hops.push({ op: 'add', t }); undoH.push({ op: 'del', id }); }
       else if (r.type === 'event') { k = 'event/' + id; v = { title: r.title, date: r.date || today(), time: r.time, dur: r.dur, rep: r.rep }; }
       else if (r.type === 'run') { k = 'run/' + id; v = { date: r.date, mi: r.mi, sec: r.sec, note: r.note || '' }; }
@@ -351,8 +372,8 @@
       if (k) { put[k] = v; if (!(k in undoA)) undoA[k] = null; }
       to = to || r.date || today();
     }
-    if (hops.length) hub.edit(...hops); if (Object.keys(put).length) A.put(put);
-    toast('Added ' + (list.length === 1 ? describe(list[0])[0] : plural(list.length, 'thing')), () => { if (undoH.length) hub.edit(...undoH); if (Object.keys(undoA).length) A.put(undoA); });
+    askDay(undated.slice()); if (hops.length) hub.edit(...hops); if (Object.keys(put).length) A.put(put);
+    toast('Added ' + (list.length === 1 ? describe(list[0])[0] : plural(list.length, 'thing')), () => { if (undoH.length) hub.edit(...undoH); if (Object.keys(undoA).length) A.put(undoA); dayDrop(undated); render(); });
     return to;
   }
   function fly(text, day, from) {
@@ -378,7 +399,7 @@
 
   /* ---------- the text box with Claude ---------- */
   const when = (d, t) => (d ? ago(d) + (t ? ' ' + ft(t) : '') : '');
-  AI.init({ now: wall, A, D, hub, ymd, uid, today, add, at, tasks, events, runs, lifts, goals, gdone, saved, cfg, ch, clock, paces, classesOn, cleared, due, iso, when, REP, ft, fd, onDay, cash, school: () => DB.school });
+  AI.init({ now: wall, A, D, hub, ymd, uid, today, add, at, tasks, events, runs, lifts, goals, gdone, saved, cfg, ch, clock, paces, classesOn, cleared, due, iso, when, REP, ft, fd, onDay, waitName, cash, school: () => DB.school });
   let talk = null; // what the box is showing: { busy } or { lines, said, undo } or { lines, said, ask }
   const DEV = (() => { let d = localStorage.getItem('asc.dev'); if (!d) { d = uid(); localStorage.setItem('asc.dev', d); } return d; })(), month = () => 'aiuse/' + today().slice(0, 7) + '/';
   const spent = () => A.list(month()).reduce((a, x) => a + (x.usd || 0), 0), asked = () => A.list(month()).reduce((a, x) => a + (x.n || 0), 0);
@@ -391,9 +412,10 @@
   const story = (l) => l.map(x => x[0] + ' ' + x[1] + (x[2].filter(Boolean).length ? ' (' + x[2].filter(Boolean).join(', ') + ')' : '')).join('; ');
   function apply(r, box) {
     const st = r.st, undo = AI.undoOf(st), g0 = st.money, was = g0 && saved(g0) >= g0.target;
+    const undated = st.undated || []; askDay(undated.slice());
     if (st.ops.length) hub.edit(...st.ops); if (Object.keys(st.d).length) D.put(st.d); if (Object.keys(st.a).length) A.put(st.a);
     const any = st.ops.length || Object.keys(st.a).length || Object.keys(st.d).length;
-    talk = { lines: st.lines, said: r.said, school: st.school, undo: any ? () => { if (undo.ops.length) hub.edit(...undo.ops); if (Object.keys(undo.d).length) D.put(undo.d); if (Object.keys(undo.a).length) A.put(undo.a); AI.remember('Undo that', 'Undid it: ' + story(st.lines)); } : null };
+    talk = { lines: st.lines, said: r.said, school: st.school, undo: any ? () => { if (undo.ops.length) hub.edit(...undo.ops); if (Object.keys(undo.d).length) D.put(undo.d); if (Object.keys(undo.a).length) A.put(undo.a); dayDrop(undated); AI.remember('Undo that', 'Undid it: ' + story(st.lines)); } : null };
     AI.remember(r.text, [story(st.lines), r.said].filter(Boolean).join('. '));
     for (const x of st.after) { if (x[0] === 'sky') { localStorage.setItem('asc.sky', x[1]); paint(); } else { if (x[2]) { cursor = x[2]; sub.plan = 'week'; } go(x[1]); } }
     render(); if (tab !== 'today' && any) toast(plural(st.lines.length, 'change') + ' made', talk.undo); if (box && st.fly && st.lines.length === 1) fly(st.lines[0][1], st.fly, box);
@@ -441,7 +463,7 @@
     onDel = () => { A.put({ [k]: null }); toast('Deleted', () => A.put({ [k]: e })); };
     openSheet(`<form data-form="sheet"><h2>${id ? 'Edit' : 'Add to ' + ago(date)}</h2>${id ? '' : `<label>What<input name="title" required autocomplete="off" placeholder="chem test at 9am, practice at 3:30"></label><p class="dim sm">Type it like you would on Today.</p>`}${id ? F('Name', 'title', e.title, 'required') + `<div class="two">${F(e.rep ? 'Starts' : 'Day', 'date', e.date, 'type="date" required')}${F('Time', 'time', e.time, 'type="time"')}</div>${F('Minutes', 'dur', e.dur, 'inputmode="numeric"')}<label>Notes<textarea name="note" rows="2">${esc(e.note)}</textarea></label>` : ''}${e.rep ? `<p class="dim sm">Repeats ${REP(e.rep)}. <button type="button" class="btn tiny" data-act="skip" data-id="${id}" data-date="${date}">Skip just ${fd(date, { month: 'short', day: 'numeric' })}</button></p>` : ''}${foot(id)}</form>`, (f) => {
       if (id) A.put({ [k]: Object.assign({}, e, { title: f.title, date: f.date, time: f.time || null, dur: +f.dur || null, note: f.note.trim() }) });
-      else commit(Parse.all(f.title, ctx(), wall()).map(r => ('title' in r && !r.rep ? Object.assign(r, { date }) : r)));
+      else commit(Parse.all(f.title, ctx(), wall()).map(r => ('title' in r && !r.rep ? Object.assign(r, { date, noday: false }) : r)));
     });
   }
   /* one run: what the workout was, every rep, mile splits */
@@ -517,6 +539,9 @@
     'edit-task': (b) => taskSheet(b.id), 'edit-event': (b) => eventSheet(b.id, b.date), new: (b) => eventSheet(null, b.day), 'edit-run': (b) => runSheet(b.id), 'new-run': () => runSheet(null), pal: () => palSheet(), 'pal-new': () => runSheet(null, 'with'), 'pal-yes': (b) => { const k = 'run/' + b.id; A.put({ [k]: Object.assign({}, A.get(k), { kind: 'with', slow: undefined }) }); palSheet(); }, 'pal-no': (b) => { const k = 'run/' + b.id, r = A.get(k); A.put({ [k]: null }); palSheet(); toast('Left out', () => A.put({ [k]: r })); },
     'sheet-del': () => { sheet.close(); onDel && onDel(); }, skip: (b) => { const k = 'event/' + b.id, e = A.get(k); A.put({ [k]: Object.assign({}, e, { skip: (e.skip || []).concat(b.date) }) }); sheet.close(); toast('Skipped', () => A.put({ [k]: e })); },
     'ai-yes': () => { const r = talk && talk.r; if (r) apply(r); }, 'ai-x': () => { if (talk && talk.ask) AI.remember(talk.r.text, 'He cancelled it. Nothing changed.'); talk = null; guess(); }, 'ai-undo': () => { const u = talk && talk.undo; talk = { said: 'Undone.' }; if (u) u(); render(); },
+    'day-today': (b) => setDay(b.id, today()), 'day-none': (b) => setDay(b.id, null),
+    'day-pick': (b) => { if (!dayAsk) return; clearTimeout(dayTimer); dayAsk.pick = b.id; dayAsk.val = add(today(), 1); guess(); const i = $('#dayin'); if (i) { i.focus({ preventScroll: true }); try { i.showPicker(); } catch (e) { } } },
+    'day-set': (b) => { const i = $('#dayin'), v = (i && i.value) || ''; if (!v) { toast('Choose a date first'); return; } setDay(b.id, v); },
     'app-link': () => { try { localStorage.setItem('asc.app', '1'); } catch (e) { } location.href = 'ascentsync://connect?key=' + encodeURIComponent(PrivateData.key()); },
     'copy-key': async () => { try { await navigator.clipboard.writeText(PrivateData.key()); toast('Copied'); } catch (e) { toast('Couldn\'t copy'); } },
     'geo-on': async () => { const m = $('#geomsg'); m.textContent = 'Finding location'; try { const p = await locate(0); keepGeo(Object.assign({}, geo, p, { on: true })); const ok = await weather(true); settings(); render(true); $('#geomsg').textContent = ok ? 'Updated.' : 'Location found, but the weather didn\'t load. It will try again.'; } catch (e) { m.textContent = e.code === 1 ? 'Location is blocked. Allow it for this site in your browser settings, then try again.' : 'Location not found. Check that location is on for your browser and try again.'; } },
