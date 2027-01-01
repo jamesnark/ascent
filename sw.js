@@ -9,3 +9,9 @@ self.addEventListener('fetch',e=>{const u=new URL(e.request.url);
  e.waitUntil(net.catch(()=>{}));
  const slow=new Promise(ok=>setTimeout(ok,3000)).then(saved).then(r=>r||net);
  e.respondWith(Promise.race([net,slow]).catch(()=>saved().then(r=>r||Response.error())));});
+
+/* notifications from the sender (see notify.js) */
+self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(x){}
+ e.waitUntil(self.registration.showNotification(d.title||'Ascent',{body:d.body||'',tag:d.tag||undefined,icon:'icon.png',data:{url:d.url||'./'}}));});
+self.addEventListener('notificationclick',e=>{e.notification.close();const url=new URL((e.notification.data||{}).url||'./',self.registration.scope);if(url.origin!==location.origin)return;
+ e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>{const c=l.find(x=>x.url.startsWith(self.registration.scope));if(c){c.postMessage({open:url.hash.slice(1)||'today'});return c.focus()}return self.clients.openWindow(url.href)}));});

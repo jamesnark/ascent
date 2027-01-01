@@ -82,6 +82,7 @@ const Parse = (() => {
 
   function one(raw, ctx, now) {
     const sp = special(raw.trim(), now); if (sp) return sp;
+    const ping = /^(?:please\s+)?remind me\b/i.test(raw.trim()); // "remind me at 4" means at 4, not half an hour early
     let s = raw.trim(); for (let i = 0; i < 2; i++) s = s.replace(LEAD, '');
     const orig = s, w = when(s, now); s = w.rest;
     let best = null; const tryWord = (word, name) => { if (word && new RegExp('\\b' + rx(word) + '\\b', 'i').test(orig) && (!best || word.length > best.w.length)) best = { w: word, name }; };
@@ -95,7 +96,7 @@ const Parse = (() => {
     let title = s.replace(/\bdue\b/ig, ' ').replace(/\s+/g, ' ').replace(/\s+(at|on|by|for|every|from)$/i, '').replace(/^[\s,.-]+|[\s,.-]+$/g, '');
     if (title.replace(/[^a-z0-9]/ig, '').length < 2) return { type: 'fragment', w };
     title = title.replace(/^(?:an?|my) (?=\w)/i, ''); title = title.charAt(0).toUpperCase() + title.slice(1);
-    return { type, title, cls: cls || null, kind, date: w.date, time: w.time, dur: w.dur, rep: w.rep, dates: w.dates, noday: w.noday || !w.date };
+    return { type, title, cls: cls || null, kind, date: w.date, time: w.time, dur: w.dur, rep: w.rep, dates: w.dates, noday: w.noday || !w.date, rem: ping ? 0 : null };
   }
   /* ctx: {classes, alias}. Returns a list, one entry per thing said. */
   function all(text, ctx, now) {
